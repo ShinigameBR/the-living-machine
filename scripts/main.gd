@@ -375,10 +375,12 @@ func _run_playtest() -> void:
 	_playtest_check(player.flashlight.light_energy >= 7.5 and player.flashlight.spot_range >= 45.0,
 		"lanterna reforçada (energia %.1f, alcance %.0f m)" % [
 			player.flashlight.light_energy, player.flashlight.spot_range])
-	_playtest_check(player.weapon != null and player.weapon.get_child_count() >= 4,
-		"aturdidor em primeira pessoa montado")
+	_playtest_check(player.weapon != null and player.weapon.get_child_count() >= 3,
+		"pistola em primeira pessoa montada")
+	_playtest_check(not player.has_weapon() and not player.weapon.visible,
+		"jogador começa desarmado")
 	_playtest_check(world.state.inventory.count("celula") == GameWorld.START_CELLS,
-		"munição inicial de células (%d)" % world.state.inventory.count("celula"))
+		"munição inicial vazia (%d)" % world.state.inventory.count("celula"))
 	_playtest_check(world.cfg.load_radius == 2, "raio de carregamento = 2")
 	_playtest_check(world.chunks.chunks.size() == 25, "25 chunks carregados (%d)" % world.chunks.chunks.size())
 	var true_pos: Vector3 = player.global_position + world._origin_offset
@@ -387,6 +389,34 @@ func _run_playtest() -> void:
 		floori(true_pos.z / world.cfg.chunk_size)
 	)
 	_playtest_check(world.chunks._grid_complete(center_coord), "grade de chunks completa")
+
+	print("[pistola coletável]")
+	hud.nav.set_focus(false)
+	hud.nav._objective_peek = false
+	_playtest_check(not hud.nav.reticle_visible(), "mira não aparece sem arma")
+	_playtest_check(world._weapon_pickup != null and is_instance_valid(world._weapon_pickup),
+		"pistola instanciada perto do spawn")
+	if world._weapon_pickup != null:
+		var pickup_pos: Vector3 = world._weapon_pickup.global_position
+		var stand := pickup_pos + Vector3(2.1, 0.0, 1.6)
+		stand.y = world.field.height_at(stand.x, stand.z) + 0.45
+		player.teleport(stand)
+		await _wait_physics(4)
+		_aim(player, pickup_pos)
+		await _wait_physics(2)
+		player.try_interact()
+		await _wait_physics(3)
+	_playtest_check(world.state.has_weapon and player.has_weapon(),
+		"pistola equipada ao coletar")
+	_playtest_check(world.state.inventory.count("celula") == GameWorld.START_AMMO,
+		"pistola entrega %d de munição (%d)" % [
+			GameWorld.START_AMMO, world.state.inventory.count("celula")])
+	_playtest_check(world._weapon_pickup == null, "item da pistola removido do mundo")
+	_playtest_check(world.state.is_collected(GameWorld.WEAPON_PICKUP_KEY),
+		"coleta da pistola marcada no save")
+	hud.nav.set_focus(false)
+	hud.nav._objective_peek = false
+	_playtest_check(hud.nav.reticle_visible(), "mira aparece com a pistola em punho")
 
 	print("[streaming de chunks]")
 	# Caminha em passos contínuos por vários chunks, atravessando o floating
@@ -449,7 +479,7 @@ func _run_playtest() -> void:
 	var nav: NavHUD = hud.nav
 	nav.set_focus(false)
 	nav._objective_peek = false
-	_playtest_check(nav.reticle_visible(), "mira do aturdidor visível em jogo")
+	_playtest_check(nav.reticle_visible(), "mira da pistola visível em jogo")
 	nav.set_focus(true)
 	_playtest_check(nav.reticle_visible(), "mira continua ao mirar uma interação")
 	nav.set_focus(false)
@@ -495,6 +525,24 @@ func _run_playtest() -> void:
 	_playtest_check(grounded.size() >= 12, "props rasteiros registrados (%d)" % grounded.size())
 	_playtest_check(floating == 0,
 		"nenhum prop flutua sobre o terreno (pior %.2f m)" % worst_float)
+
+	print("[estruturas]")
+	_playtest_check(world.structures.size() == 4,
+		"4 estruturas planejadas (%d)" % world.structures.size())
+	var built_structures := 0
+	var ramps := 0
+	for entry in world.structures:
+		var node: Node3D = entry.get("node")
+		if node != null and is_instance_valid(node) and node.get_child_count() >= 8:
+			built_structures += 1
+		if node != null and node.get_node_or_null("StairRamp") != null:
+			ramps += 1
+	_playtest_check(built_structures == 4,
+		"casas, prédio e ruína instanciados (%d)" % built_structures)
+	var structure_modules := get_tree().get_nodes_in_group("structures").size()
+	_playtest_check(structure_modules > 60,
+		"módulos arquitetônicos no mundo (%d)" % structure_modules)
+	_playtest_check(ramps == 1, "prédio de dois pavimentos tem rampa (%d)" % ramps)
 
 	print("[vegetação]")
 	var veg_nodes: Array[Node] = get_tree().get_nodes_in_group("vegetation")
@@ -580,7 +628,7 @@ func _run_playtest() -> void:
 			"locomoção mantém uma animação ativa (%s)" % seeker.animation_name())
 		seeker.set_active(false)
 
-	print("[aturdidor]")
+	print("[pistola]")
 	if seeker != null:
 		var cells_before: int = world.state.inventory.count("celula")
 		var shots := 0
@@ -600,9 +648,9 @@ func _run_playtest() -> void:
 			if fired and seeker.is_stunned():
 				stunned = true
 				break
-		_playtest_check(stunned, "aturdidor atordoa o seeker sem matá-lo")
+		_playtest_check(stunned, "pistola atordoa o seeker sem matá-lo")
 		_playtest_check(world.state.inventory.count("celula") == cells_before - shots,
-			"cada disparo consome uma célula (%d/%d)" % [
+			"cada disparo consome uma munição (%d/%d)" % [
 				cells_before - world.state.inventory.count("celula"), shots])
 
 	print("[suportes dos encaixes]")
@@ -658,6 +706,9 @@ func _run_playtest() -> void:
 	_playtest_check(world.state.world_seed == saved_seed, "semente restaurada")
 	_playtest_check(world.state.cores_collected == WorldState.TOTAL_CORES, "núcleos restaurados")
 	_playtest_check(world.state.inventory.count("nucleo") == WorldState.TOTAL_CORES, "inventário restaurado")
+	_playtest_check(world.state.has_weapon and player.has_weapon(),
+		"pistola continua equipada após o load")
+	_playtest_check(world._weapon_pickup == null, "pistola não reaparece no mundo após o load")
 	_playtest_check(world.chunks.chunks.size() == 25, "25 chunks recarregados após load")
 
 	print("[floating origin]")
@@ -805,7 +856,7 @@ func _run_playtest() -> void:
 	var audio_ids := ["step_0", "step_1", "step_2", "step_water", "jump", "land", "splash",
 		"pickup", "core", "interact", "damage", "save", "load", "victory", "death",
 		"machine", "ui_move", "ui_select", "ui_back", "ui_deny",
-		"seeker_rumble", "seeker_alert", "seeker_hit", "stun_shot", "stun_hit"]
+		"seeker_rumble", "seeker_alert", "seeker_hit", "pistol_shot", "pistol_impact"]
 	var missing_audio := 0
 	for audio_id in audio_ids:
 		if not AudioDirector.has_stream(audio_id):
@@ -929,6 +980,32 @@ func _start_shot_mode() -> void:
 			if marker != null:
 				_face(player, marker.global_position)
 			hud.show_lore(str(site.get("title", "REGISTRO")), str(site.get("body", "")))
+		"house":
+			if not world.structures.is_empty():
+				var entry: Dictionary = world.structures[0]
+				var center: Vector2 = entry["center"]
+				var focus := Vector3(center.x, float(entry["height"]) + 1.2, center.y)
+				var pos := _ground_view(Vector3(center.x, 0.0, center.y) + Vector3(0.0, 0.0, 15.0), 0.7)
+				player.teleport(pos)
+				world.chunks.warmup(pos)
+				_face(player, focus)
+		"weapon":
+			var pickup: Node3D = world._weapon_pickup
+			if pickup != null:
+				var target := world._to_true(pickup.global_position)
+				var pos := _ground_view(target + Vector3(2.6, 0.0, 2.2), 0.7)
+				player.teleport(world._to_local(pos))
+				world.chunks.warmup(pos)
+				_aim(player, pickup.global_position)
+			elif not world.structures.is_empty():
+				var entry: Dictionary = world.structures[0]
+				player.set_armed(true)
+				var center: Vector2 = entry["center"]
+				var pos := _ground_view(Vector3(center.x, 0.0, center.y) + Vector3(0.0, 0.0, 15.0), 0.7)
+				player.teleport(pos)
+				world.chunks.warmup(pos)
+				_face(player, Vector3(center.x, float(entry["height"]) + 1.4, center.y))
+			player.set_armed(true)
 		_:
 			var pos := world._spawn_position()
 			player.teleport(pos)

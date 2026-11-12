@@ -1,6 +1,6 @@
 # THE LIVING MACHINE — GDD
 
-**Documento de design (versão 1.4)**  
+**Documento de design (versão 1.5)**  
 **Gênero:** exploração atmosférica em primeira pessoa / protótipo procedural  
 **Engine:** Godot 4.7.2  
 **Equipe:** Expedito Hebert — matrícula 20230041629
@@ -11,7 +11,7 @@
 
 *The Living Machine* é um jogo curto de exploração em primeira pessoa que se passa em uma megaestrutura de concreto tomada por vegetação, onde uma máquina central ainda pulsa. O jogador acorda diante dela sem instruções além de um objetivo simples: seis núcleos de energia foram espalhados pelo terreno e pelas cavernas da estrutura. Explorando um mundo gerado por código, consultando o mapa, segurando `Q` para ver a direção do objetivo e administrando a própria integridade, o jogador precisa recuperar os seis núcleos e voltar ao núcleo central para reativar a máquina. Pelo caminho, cinco registros — carta, pixação, estátua, maquete e diário — revelam o que a máquina faz e por que alguém tentou desligá-la. O jogo é sobre **orientação, escala e retorno**: cada partida produz um mapa novo, e o caminho de volta importa tanto quanto a ida.
 
-A estética é PSX: baixa resolução interna, dithering, quantização de cor, vertex snapping, névoa densa e silhuetas de concreto. O mundo combina terreno, três cavernas, água e vegetação gerados por código com props PSX importados — pilares, vigas, caixotes, barris, tubulações, monitores e lâmpadas. A tensão vem do terreno, da queda, da água tóxica, da distância e de sete criaturas cegas que caçam por som: **The Rumbling Seeker**. O aturdidor dá ao jogador uma resposta limitada: compra tempo, mas não mata.
+A estética é PSX: baixa resolução interna, dithering, quantização de cor, vertex snapping, névoa densa e silhuetas de concreto. O mundo combina terreno, três cavernas, água e vegetação gerados por código com props PSX importados — pilares, vigas, caixotes, barris, tubulações, monitores, lâmpadas e móveis —, além de casas, um prédio de dois pavimentos e uma ruína montados com módulos do mesmo pacote. A tensão vem do terreno, da queda, da água tóxica, da distância e de sete criaturas cegas que caçam por som: **The Rumbling Seeker**. A pistola dá ao jogador uma resposta limitada: compra tempo, mas não mata.
 
 ---
 
@@ -34,7 +34,7 @@ Jogadores de 16 anos ou mais que gostam de jogos de exploração atmosféricos, 
 | **NaissanceE** | Arquitetura brutalista como labirinto, contraste entre luz e sombra, uso de marcos gigantes para orientação e a sensação de estar dentro de uma estrutura maior do que o jogador. |
 | **Signalis / jogos PSX** | O tratamento visual: baixa resolução, dithering, quantização, serrilhado intencional e desconforto silencioso. A interface diegética e minimalista. |
 
-Não há progressão por níveis: o jogo é um protótipo de exploração e retorno. O seeker é uma ameaça de sobrevivência, não um sistema de combate — o aturdidor apenas o deixa inconsciente por alguns segundos, não há armas letais nem recompensa por matar.
+Não há progressão por níveis: o jogo é um protótipo de exploração e retorno. O seeker é uma ameaça de sobrevivência, não um sistema de combate — a pistola apenas o deixa inconsciente por alguns segundos, não há armas letais nem recompensa por matar.
 
 ---
 
@@ -42,8 +42,8 @@ Não há progressão por níveis: o jogo é um protótipo de exploração e reto
 
 1. **Observar** o horizonte e usar o mapa (`M`), a seta de objetivo sob demanda (`Q`) e os marcos do mundo para localizar os núcleos.
 2. **Explorar** o terreno, desviando de água tóxica, encostas íngremes e quedas.
-3. **Evitar ou aturdir** os seekers: eles são cegos, mas ouvem passos e ataques; à noite detectam mais longe. O clique esquerdo dispara o aturdidor, que gasta uma célula e congela a criatura por 3,4 s.
-4. **Coletar** sucata (reparo), células (munição) e, principalmente, **núcleos**.
+3. **Evitar ou aturdir** os seekers: eles são cegos, mas ouvem passos e ataques; à noite detectam mais longe. Depois de encontrar a pistola, o clique esquerdo dispara e gasta uma munição, congelando a criatura por 3,4 s.
+4. **Coletar** sucata (reparo), munição (para a pistola) e, principalmente, **núcleos**.
 5. **Gerir** a integridade: a água corrói, a queda machuca, o seeker ataca e a sucata cura pouco.
 6. **Voltar** à máquina central com os núcleos — o caminho de volta é parte do desafio.
 7. **Reativar** a máquina e encerrar (ou continuar explorando).
@@ -73,7 +73,7 @@ A progressão é **espacial e informacional**, não numérica:
 - **Raio de exploração:** os quatro núcleos de superfície ficam em anéis de ~170 m, ~300 m, ~450 m e ~620 m da máquina; os outros dois ficam no fundo da primeira e da caverna mais distante, exigindo descer e voltar pelo elevador.
 - **Leitura do mundo:** o jogador aprende a usar a silhueta da máquina, a megaestrutura no céu e as faixas de vegetação como bússola, com o mapa e o indicador `Q` como apoio discreto.
 - **Estado da máquina:** cada núcleo coletado acende um dos seis encaixes e muda a cor do núcleo central; com 6/6, a máquina “reage”.
-- **Inventário:** a sucata ocupa slots e cura 2 de vida; as células alimentam o aturdidor. O jogador aprende a equilibrar espaço, cura e munição.
+- **Inventário:** a sucata ocupa slots e cura 2 de vida; a munição alimenta a pistola. O jogador aprende a equilibrar espaço, cura e munição.
 - **Risco:** quanto mais longe, maior a chance de queda, de atravessar água ou de cruzar a rota de um seeker; a volta fica mais tensa.
 
 Não há upgrades, níveis ou desbloqueios. A mudança percebida é o mapa sendo compreendido e a máquina sendo reconstruída.
@@ -84,26 +84,26 @@ Não há upgrades, níveis ou desbloqueios. A mudança percebida é o mapa sendo
 
 - **Movimento em primeira pessoa:** andar, correr, pular, olhar com mouse; cabeceio leve ao andar.
 - **Lanterna:** cone de 46 m e energia 7,8, necessário à noite e na caverna; `F` liga/desliga. O jogo começa com a lanterna **desligada**, deixando a decisão de iluminar o caminho para o jogador.
-- **Aturdidor e células:** arma procedural sempre em punho; o clique esquerdo dispara um hitscan de 22 m que atordoa o Seeker por 3,4 s, sem matá-lo. Cada disparo consome uma célula; o jogador começa com 8 e encontra mais nos chunks. Sem munição, o disparo falha.
+- **Pistola e munição:** o jogador começa desarmado e encontra a pistola numa bancada perto do spawn; o clique esquerdo dispara um hitscan de 22 m que atordoa o Seeker por 3,4 s, sem matá-lo. Cada disparo consome uma munição; a pistola entrega 12 ao ser coletada e há mais munição nos chunks e dentro das construções. Sem arma ou sem munição, o disparo falha.
 - **Ciclo dia/noite:** 9 min por ciclo, com sol, lua, crepúsculo, estrelas e um céu noturno com buraco negro em blocos PSX e megaestrutura; `T` avança 1,5 h. A escuridão muda a leitura do terreno e dá função à lanterna.
 - **Inimigo — The Rumbling Seeker:** criatura cega que patrulha as ruínas, detecta o jogador por som (até 19 m de dia e 31 m à noite andando; parado cai para 55%, correndo sobe para 125%), caça a 6,3–7,2 m/s e ataca ao encostar. Emite rugido 3D em loop, alarido ao detectar e impacto ao acertar; evita água e as bocas das cavernas. Quatro vivem na superfície e um habita cada uma das três cavernas (7 no total). Fora de 90 m ou em outra camada, dorme ancorado em casa.
 - **Animação do seeker:** o GLB traz `Idle`, `Walk`, `Run`, `Alert`, `Attack_Left`, `Attack_Right`, `Death` e `Hit`. O `AnimationPlayer` importado dirige o modelo; a IA seleciona o loop conforme a velocidade, ajusta `speed_scale` e alterna os ataques.
 - **Feedback de perigo:** o status da HUD alterna `SEGURO` → `ALERTA` → `PERIGO` conforme a distância do seeker, e um flash vermelho marca dano recebido.
 - **Água tóxica com física:** empuxo mantém a cabeça fora d'água, movimento a 55%, ondas circulares ao entrar/nadar e dano contínuo. Pular ajuda a sair.
-- **Interação contextual:** `E` coleta sucata, célula ou núcleo, ativa a máquina, usa o elevador da caverna ou lê um registro de lore; o prompt aparece conforme distância e direção.
+- **Interação contextual:** `E` coleta sucata, munição, pistola ou núcleo, ativa a máquina, usa o elevador da caverna ou lê um registro de lore; o prompt aparece conforme distância e direção.
 - **Registros de lore:** cinco pontos fixos por semente (carta, pixação, estátua, maquete e diário) ficam entre 52 e 118 m da máquina. `E` abre um painel modal com o texto; `E`, `Esc` ou `Tab` fecha. A leitura é gravada em `WorldState.collected` e sobrevive ao save.
 - **Coleta com persistência:** cada item tem chave determinística; itens coletados não reaparecem ao reconstruir o chunk.
-- **Inventário:** 12 slots, pilhas de 99 (sucata e célula) e 1 (núcleo); coleta falha com aviso se estiver cheio, e o item continua no chão.
+- **Inventário:** 12 slots, pilhas de 99 (sucata e munição) e 1 (núcleo); coleta falha com aviso se estiver cheio, e o item continua no chão.
 - **Integridade:** dano de queda proporcional ao excesso de velocidade; água tóxica drena vida continuamente.
 - **Cura:** coletar sucata recupera 2 de integridade.
-- **Navegação:** mapa `M` com miniatura topográfica, grade de 50 m, escala, lista de alvos e coordenadas verdadeiras. A mira de quatro cantoneiras fica visível durante o jogo, coerente com o aturdidor em punho; ao mirar algo interativo ela se abre e muda para âmbar. `Q` abre uma bússola graduada ao redor da mira, com seta e pílula de nome/distância do objetivo mais próximo. Bússola, radar e minimapa permanentes foram removidos. Não há feixes de luz no mundo. O mapa acompanha o jogador e amplia o alcance para continuar mostrando os seis núcleos e as três cavernas.
+- **Navegação:** mapa `M` com miniatura topográfica, grade de 50 m, escala, lista de alvos e coordenadas verdadeiras. A mira de quatro cantoneiras só aparece depois que o jogador pega a pistola; ao mirar algo interativo ela se abre e muda para âmbar. `Q` abre uma bússola graduada ao redor da mira, com seta e pílula de nome/distância do objetivo mais próximo. Bússola, radar e minimapa permanentes foram removidos. Não há feixes de luz no mundo. O mapa acompanha o jogador e amplia o alcance para continuar mostrando os seis núcleos e as três cavernas.
 - **Elevadores das cavernas:** cada poço tem sua própria plataforma no fundo, que devolve o jogador à entrada correspondente.
-- **Salvar/carregar:** autosave ao coletar núcleo, `F5` manual, `F9` carrega; JSON com semente, chaves, inventário, vida, tempo e posição global.
+- **Salvar/carregar:** autosave ao coletar núcleo, `F5` manual, `F9` carrega; JSON com semente, chaves, inventário, vida, tempo, posse da pistola e posição global. Saves antigos assumem a arma em punho.
 - **Pausa e reinício:** `Esc` pausa; `R` reinicia na vitória/morte.
 - **Menus:** terminal de bordo com botões para título, pausa, morte e vitória, navegável por mouse ou teclado, com **diálogo para digitar a semente** (1–99999999) e botão de semente aleatória. `F11` ou o botão **TELA CHEIA** alternam o modo de janela sem alterar a resolução interna.
 - **Telemetria na pausa:** `Esc` reúne STATUS, NÚCLEOS, CICLO, CAMADA e POSIÇÃO, além dos controles completos no rodapé.
-- **Interface mínima:** HUD desenhada na resolução interna fixa de 426×240 (upscale *nearest* com letterbox 16:9 em qualquer janela ou tela cheia), limitada a um painel de 96×42 no canto superior esquerdo (`STATUS`, `INTEGRIDADE` com barra de 84 px e `CÉLULAS`), ao retículo de quatro cantoneiras, ao inventário de 280×132 sob demanda e à bússola de `Q`; o ícone do projeto é um núcleo âmbar preso num anel de concreto quebrado, com sinais de vegetação, desenhado em pixel art 32×32.
-- **Áudio procedural:** passos, pulo, pouso, respingo, coleta, dano, interface, máquina, vitória, morte, rugido/ataque do seeker, disparo/impacto do aturdidor e drone ambiente, todos sintetizados em runtime e com opção de ligar/desligar na pausa.
+- **Interface mínima:** HUD desenhada na resolução interna fixa de 426×240 (upscale *nearest* com letterbox 16:9 em qualquer janela ou tela cheia), limitada a um painel de 96×42 no canto superior esquerdo (`STATUS`, `INTEGRIDADE` com barra de 84 px e `MUNIÇÃO`), ao retículo de quatro cantoneiras (apenas com a pistola em punho), ao inventário de 280×132 sob demanda e à bússola de `Q`; o ícone do projeto é um núcleo âmbar preso num anel de concreto quebrado, com sinais de vegetação, desenhado em pixel art 32×32.
+- **Áudio procedural:** passos, pulo, pouso, respingo, coleta, dano, interface, máquina, vitória, morte, rugido/ataque do seeker, disparo/impacto da pistola e drone ambiente, todos sintetizados em runtime e com opção de ligar/desligar na pausa.
 
 ---
 
@@ -125,7 +125,7 @@ Três cavernas usam grade 46×38, 5 iterações de Moore, flood fill para manter
 
 ### 8.4 Itens por mapa de densidade com chave
 
-Um ruído independente do terreno define onde a sucata e as células nascem; cada item recebe uma chave `(semente, chunk, índice)`. **Efeito no gameplay:** os itens são recursos escassos e confiáveis; voltar a um chunk não duplica nem apaga itens, e o save restaura exatamente o que já foi coletado.
+Um ruído independente do terreno define onde a sucata e a munição nascem; cada item recebe uma chave `(semente, chunk, índice)`. **Efeito no gameplay:** os itens são recursos escassos e confiáveis; voltar a um chunk não duplica nem apaga itens, e o save restaura exatamente o que já foi coletado.
 
 ### 8.5 Extras procedurais
 
@@ -152,9 +152,13 @@ Todos os sons são sintetizados em `AudioStreamWAV` de 22.050 Hz mono no primeir
 
 A posição dos seekers é derivada da semente: quatro na superfície, sorteados entre 58 e 170 m da máquina (com 45 m mínimos entre eles) em terreno caminhável e seco, e um no meio de cada uma das três cavernas. **Efeito no gameplay:** cada mundo tem rotas de patrulha diferentes, mas a mesma semente reproduce os mesmos encontros. Os seekers não são gravados no save — ao carregar, voltam às posições determinísticas, coerente com a reconstrução do mundo.
 
-### 8.10 Aturdidor procedural
+### 8.10 Pistola e munição
 
-O aturdidor é montado por código no camera com caixas, cano, bobinas emissivas e luz de disparo. O hitscan de 22 m valida e consome a célula no `GameWorld`, e o Seeker atingido recebe `stun(3,4)`: para de caçar, toca `Hit` e volta ao `Idle`, sem morrer. **Efeito no gameplay:** o jogador tem uma ferramenta de posicionamento com custo — pode abrir caminho ou escapar, mas cada disparo é um recurso finito e não resolve o encontro para sempre.
+A pistola é o modelo GLB `pistol_mp_1.glb` do PSX Mega Pack, em escala real, montado no camera com uma base que alinha cano, empunhadura e espessura. O jogador começa desarmado e a encontra numa bancada perto do spawn, junto de munição, cigarro e isqueiro. O hitscan de 22 m valida e consome a munição no `GameWorld`, e o Seeker atingido recebe `stun(3,4)`: para de caçar, toca `Hit` e volta ao `Idle`, sem morrer. O disparo toca um som de arma curta, o impacto tem resposta própria e um tracer de ~0,1 s liga o cano ao ponto atingido. **Efeito no gameplay:** o jogador tem uma ferramenta de posicionamento com custo — pode abrir caminho ou escapar, mas cada disparo é um recurso finito e não resolve o encontro para sempre.
+
+### 8.11 Casas, prédio e ruínas
+
+Quatro construções por semente — duas casas térreas, um prédio de dois pavimentos e uma ruína aberta — são posicionadas em terreno firme e achatadas localmente antes dos chunks. Paredes, pisos, janelas, portais e escadas são módulos GLB do PSX Mega Pack combinados por código, com colisão própria; o prédio ganha uma rampa invisível que leva ao segundo pavimento. Cada construção tem mobiliário (cama, sofá, mesa, cadeiras, armário, estante, luminárias, tapete, TV) e um estoque de munição com chave determinística. **Efeito no gameplay:** o mundo deixa de ser só ruína e terreno aberto — as casas criam interiores, pontos de referência e loot, enquanto as áreas protegidas impedem que props e vegetação nasçam dentro delas.
 
 ---
 
@@ -167,24 +171,25 @@ O aturdidor é montado por código no camera com caixas, cano, bobinas emissivas
 - Floating origin acima de 1000 m.
 - Três cavernas por autômato celular, cada uma com entrada, saída e elevador garantidos.
 - Seis núcleos (quatro na superfície, dois em cavernas) e máquina com seis encaixes.
-- Itens por densidade (sucata e células), com chave e persistência.
+- Itens por densidade (sucata e munição), com chave e persistência.
 - Inventário com modelo separado da UI e atualização por eventos.
-- Save/load em JSON com semente, chaves, inventário, vida e posição.
+- Save/load em JSON com semente, chaves, inventário, vida, posse da pistola e posição.
 - Início, objetivo, vitória, derrota e reinício.
-- HUD, lanterna (inicia desligada), aturdidor com munição, água tóxica com flutuação, dano de queda e elevadores.
+- HUD, lanterna (inicia desligada), jogador desarmado, pistola coletável com munição, água tóxica com flutuação, dano de queda e elevadores.
 - Ciclo dia/noite com céu noturno procedural (buraco negro, lua, megaestrutura).
 - Navegação por mapa topográfico e indicador de objetivo sob demanda (`Q`); menus de título/pausa/morte/vitória com telemetria na pausa.
-- Áudio procedural completo (efeitos, interface, aturdidor e drone ambiente) com liga/desliga.
+- Áudio procedural completo (efeitos, interface, pistola e drone ambiente) com liga/desliga.
 - Diálogo de nova expedição com semente digitada e semente aleatória.
 - Sete inimigos The Rumbling Seeker (quatro de superfície + um por caverna) com patrulha, caça por som, ataque, áudio 3D e animações importadas (`Idle`, `Walk`, `Run`, `Alert`, `Attack_Left/Right`, `Death`, `Hit`).
 - Props PSX importados (PSX Mega Pack, PSX PROPS, PSX Combat Meds) em aglomerados procedurais e na dressagem da máquina/cavernas.
+- Quatro construções por semente (duas casas, um prédio de dois andares e uma ruína) montadas com módulos GLB, mobiliário interno e loot de munição.
 - Vegetação low-poly procedural em seis silhuetas, com vento, vertex snap e colisão nos troncos/rochas grandes.
 - Cinco registros de lore por semente (carta, pixação, estátua, maquete e diário) com painel de leitura e persistência no save.
 
 ### Escopo desejável (não implementado)
 
 - Clima dinâmico (chuva, vento, névoa variável).
-- Novos tipos de ponto de interesse além dos cinco registros e das cavernas.
+- Novos tipos de ponto de interesse além dos cinco registros, das cavernas e das quatro construções.
 - Criaturas passivas e variações de seeker.
 - Múltiplos slots de save.
 - Suporte a controle.
@@ -215,8 +220,8 @@ O aturdidor é montado por código no camera com caixas, cano, bobinas emissivas
 | Save inconsistente | Uma única fonte de estado (`WorldState`), save versionado e teste de ida e volta. |
 | Estruturas ou props flutuando no terreno | Poucas ruínas por chunk, só em encostas suaves, pegada amostrada e sapata enterrada até o ponto mais baixo; props apoiam a base no mínimo da pegada, enterram alguns centímetros e inclinam o visual conforme o declive. |
 | Noite escura demais ou ilegível | Luz ambiente mínima, lua, céu com marcos e lanterna de 46 m; `T` permite testar o ciclo rapidamente. |
-| Seeker injusto ou invisível demais | Detecção maior à noite, mas limitada a 31 m; rugido posicional, status `ALERTA`/`PERIGO` na HUD, recarga de ataque de 1,35 s, aturdidor de 3,4 s como escape limitado e possibilidade de desligar a IA nos testes. |
-| Escopo grande demais | Protótipo com três cavernas, seis núcleos, aturdidor e um único tipo de inimigo, mas com distribuição em várias cópias. |
+| Seeker injusto ou invisível demais | Detecção maior à noite, mas limitada a 31 m; rugido posicional, status `ALERTA`/`PERIGO` na HUD, recarga de ataque de 1,35 s, pistola com atordoamento de 3,4 s como escape limitado e possibilidade de desligar a IA nos testes. |
+| Escopo grande demais | Protótipo com três cavernas, seis núcleos, quatro construções, pistola e um único tipo de inimigo, mas com distribuição em várias cópias. |
 
 ---
 
@@ -224,7 +229,7 @@ O aturdidor é montado por código no camera com caixas, cano, bobinas emissivas
 
 | Pacote | Uso | Licença/observação |
 |---|---|---|
-| **PSX Mega Pack v3.2.1** | Props de cenário e modelos de sucata | Pacote PSX adquirido pelo autor; consulte os termos originais antes de publicar. |
+| **PSX Mega Pack v3.2.1** | Props de cenário, modelos de sucata, pistola/munição, módulos de construção e móveis | Pacote PSX adquirido pelo autor; consulte os termos originais antes de publicar. |
 | **PSX PROPS** | Maleta de circuitos e multiferramenta | Pacote PSX adquirido pelo autor. |
 | **PSX Combat Meds** | Maleta médica | Pacote PSX adquirido pelo autor. |
 | **The Rumbling Seeker** | Inimigo | *Asset License 1.0* (`assets/seeker/LICENSE.txt`): uso em projetos pessoais/comerciais, atribuição opcional, proibida a redistribuição isolada dos arquivos. |

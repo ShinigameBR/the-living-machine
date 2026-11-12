@@ -136,7 +136,7 @@ func _build_status() -> void:
 	_health_fill.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	panel.add_child(_health_fill)
 
-	_scrap_label = _pos_label("CÉLULAS 0", 6, 6, 29, TEXT)
+	_scrap_label = _pos_label("MUNIÇÃO 0", 6, 6, 29, TEXT)
 	panel.add_child(_scrap_label)
 	_scrap_label.size = Vector2(50, 9)
 
@@ -243,7 +243,7 @@ func _build_inventory() -> void:
 	slots.size = Vector2(64, 8)
 	frame.add_child(slots)
 
-	frame.add_child(_pos_label("CÉLULA ALIMENTA O ATURDIDOR  ·  SUCATA REPARA  ·  NÚCLEO ABRE A MÁQUINA", 5, 10, 19, DIM))
+	frame.add_child(_pos_label("MUNIÇÃO ALIMENTA A PISTOLA  ·  SUCATA REPARA  ·  NÚCLEO ABRE A MÁQUINA", 5, 10, 19, DIM))
 
 	var divider := ColorRect.new()
 	divider.color = Color(0.40, 0.46, 0.38, 0.5)
@@ -527,7 +527,7 @@ func is_map_open() -> bool:
 
 func _on_inventory_changed() -> void:
 	if _scrap_label != null and state != null:
-		_scrap_label.text = "CÉLULAS %d" % state.inventory.count("celula")
+		_scrap_label.text = "MUNIÇÃO %d" % state.inventory.count("celula")
 	if _inventory_open:
 		_refresh_inventory()
 
@@ -541,7 +541,7 @@ func _refresh_inventory() -> void:
 	var cells := state.inventory.count("celula")
 	var scrap := state.inventory.count("sucata")
 	var cores := state.inventory.count("nucleo")
-	_inventory_summary.text = "CÉLULAS %d  ·  SUCATA %d  ·  NÚCLEOS %d/%d" % [
+	_inventory_summary.text = "MUNIÇÃO %d  ·  SUCATA %d  ·  NÚCLEOS %d/%d" % [
 		cells, scrap, cores, WorldState.TOTAL_CORES]
 	for index in state.inventory.slots.size():
 		var slot = state.inventory.slots[index]
@@ -575,7 +575,7 @@ func _make_slot(index: int, slot) -> Panel:
 	if item_id == "nucleo":
 		item_name = "NÚCLEO"
 	elif item_id == "celula":
-		item_name = "CÉLULA"
+		item_name = "MUNIÇÃO"
 	var item_label := _pos_label(item_name, 6, 3, 9, TEXT)
 	panel.add_child(item_label)
 	var count := _pos_label("x%d" % int(slot["count"]), 6, 40, 9, DIM)

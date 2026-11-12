@@ -21,7 +21,10 @@ const CAVE_COUNT := 3
 const SURFACE_CORES := 4
 const STUN_RANGE := 22.0
 const STUN_SECONDS := 3.4
-const START_CELLS := 8
+const START_CELLS := 0
+const START_AMMO := 12
+const WEAPON_PICKUP_KEY := "weapon:0"
+const WEAPON_OFFSET := Vector3(-9.0, 0.0, 13.0)
 
 var cfg: TerrainConfig
 var field: NoiseField
@@ -44,6 +47,11 @@ var cave_rim_y := 0.0
 var cave_floor_y := 0.0
 var machine_pos := Vector3.ZERO
 
+## Casas, prédios e ruínas construídos com módulos do Mega Pack.
+## Cada item guarda `kind`, `center`, `radius`, `height_norm` e, depois do
+## BuildNodes, o nó `node` com toda a construção.
+var structures: Array[Dictionary] = []
+
 var _terrain_mat: ShaderMaterial
 var _concrete_mat: ShaderMaterial
 var _grass_mat: ShaderMaterial
@@ -53,6 +61,7 @@ var _sky_mat: ShaderMaterial
 var _water_mat: ShaderMaterial
 var _moon: DirectionalLight3D
 var _pickups: Array[Node] = []
+var _weapon_pickup: ItemPickup
 var _cores: Array[Dictionary] = []
 var _lore_sites: Array[Dictionary] = []
 var _seekers: Array[Seeker] = []
@@ -145,12 +154,11 @@ func _rebuild(seed_value: int, save_data: Dictionary) -> void:
 	_plan(seed_value)
 	if save_data.is_empty():
 		state.reset(seed_value)
-		# O aturdidor começa com algumas células para o jogador entender a arma;
-		# o resto é encontrado nos chunks.
-		state.inventory.add_item(ChunkBuilder.CELL_ID, START_CELLS)
 	else:
 		state.apply_save(save_data)
 	BuildNodes.new(self).run()
+	if player != null:
+		player.set_armed(state.has_weapon)
 	_initialized = true
 
 
@@ -172,9 +180,11 @@ func _teardown() -> void:
 	_lore_sites.clear()
 	_seekers.clear()
 	caves.clear()
+	structures.clear()
 	_socket_meshes.clear()
 	_machine_node = null
 	_lift_node = null
+	_weapon_pickup = null
 	_origin_offset = Vector3.ZERO
 	state.origin_offset = Vector3.ZERO
 
@@ -230,6 +240,10 @@ func _plan(seed_value: int) -> void:
 
 	# 4. Registros de lore espalhados longe do eixo principal.
 	_plan_lore(seed_value)
+
+	# 5. Casas, prédios e ruínas: aplaina o terreno e reserva a área antes de
+	# os chunks serem gerados, para nada nascer dentro das paredes.
+	_plan_structures(seed_value)
 
 
 func _plan_cores(seed_value: int) -> void:
@@ -352,6 +366,83 @@ func _plan_lore(seed_value: int) -> void:
 		def["position"] = spot
 		def["read_key"] = "lore:%d:%s" % [seed_value, str(def["id"])]
 		_lore_sites.append(def)
+
+
+## Quatro construções fixas por semente: duas casas, um prédio de dois
+## pavimentos e uma ruína. Cada uma aplaina o próprio terreno e reserva um
+## raio de proteção para que chunks, props e vegetação não nasçam dentro dela.
+func _plan_structures(seed_value: int) -> void:
+	structures.clear()
+	var rng := RandomNumberGenerator.new()
+	rng.seed = seed_value * 41 + 811
+	var kinds := ["house", "house", "building", "ruin"]
+	for i in kinds.size():
+		var kind: String = kinds[i]
+		var found := Vector2(1e12, 1e12)
+		var min_radius := 88.0
+		var max_radius := 380.0
+		for attempt in 240:
+			var angle := rng.randf() * TAU
+			var radius := rng.randf_range(min_radius, max_radius)
+			var x := machine_pos.x + cos(angle) * radius
+			var z := machine_pos.z + sin(angle) * radius
+			var point := Vector2(x, z)
+			if not _structure_spot_clear(point, 16.0):
+				continue
+			if not field.is_walkable(x, z):
+				continue
+			if field.slope_at(x, z) > 0.85:
+				continue
+			if field.band_at(x, z) < NoiseField.BAND_SAND:
+				continue
+			if field.height_at(x, z) < water_y() + 2.0:
+				continue
+			found = point
+			break
+		if found.x > 90000.0:
+			var fallback_angle := TAU * float(i) / float(kinds.size()) + 0.9
+			var fallback_radius := 150.0 + float(i) * 55.0
+			found = Vector2(
+				machine_pos.x + cos(fallback_angle) * fallback_radius,
+				machine_pos.z + sin(fallback_angle) * fallback_radius)
+			push_warning("Estrutura %d em posição de emergência (mapa difícil)." % i)
+		var flat_norm := clampf(field.height_norm(found.x, found.y),
+			cfg.water_level + 0.035, 0.70)
+		field.flatten_areas.append({
+			"center": found,
+			"radius": 13.0,
+			"height_norm": flat_norm,
+		})
+		structures.append({
+			"id": "structure_%d" % i,
+			"kind": kind,
+			"center": found,
+			"radius": 15.0,
+			"height_norm": flat_norm,
+			"height": flat_norm * cfg.max_height,
+			"rotation": rng.randf_range(-0.35, 0.35),
+			"index": i,
+		})
+
+
+func _structure_spot_clear(point: Vector2, extra: float) -> bool:
+	if point.distance_to(Vector2(machine_pos.x, machine_pos.z)) < 42.0 + extra:
+		return false
+	if not _clear_of_caves(point, 40.0 + extra):
+		return false
+	for core in _cores:
+		var core_pos: Vector3 = core["position"]
+		if point.distance_to(Vector2(core_pos.x, core_pos.z)) < 36.0 + extra:
+			return false
+	for site in _lore_sites:
+		var site_pos: Vector3 = site["position"]
+		if point.distance_to(Vector2(site_pos.x, site_pos.z)) < 26.0 + extra:
+			return false
+	for entry in structures:
+		var center: Vector2 = entry["center"]
+		if point.distance_to(center) < 58.0 + extra:
+			return false
+	return true
 
 
 func _find_lore_spot(rng: RandomNumberGenerator, index: int) -> Vector3:
@@ -573,7 +664,20 @@ func find_interaction(from: Vector3, forward: Vector3) -> Dictionary:
 			best = {
 				"kind": "scrap",
 				"node": node,
-				"prompt": "[E]  COLETAR %s" % ("CÉLULA" if is_cell else "SUCATA"),
+				"prompt": "[E]  COLETAR %s" % ("MUNIÇÃO" if is_cell else "SUCATA"),
+			}
+
+	if _weapon_pickup != null and is_instance_valid(_weapon_pickup) \
+			and _weapon_pickup.is_inside_tree():
+		var to: Vector3 = _weapon_pickup.global_position - from
+		var dist: float = to.length()
+		if dist <= 3.6 and (dist <= 1.2 or to.normalized().dot(forward) >= 0.3) \
+				and dist < best_score:
+			best_score = dist
+			best = {
+				"kind": "weapon",
+				"node": _weapon_pickup,
+				"prompt": "[E]  PEGAR PISTOLA",
 			}
 
 	for core in _cores:
@@ -644,6 +748,8 @@ func do_interaction(target: Dictionary, _who: Player) -> void:
 	match str(target.get("kind", "")):
 		"scrap":
 			_collect_scrap(target["node"])
+		"weapon":
+			_collect_weapon(target["node"])
 		"core":
 			_collect_core(target["node"])
 		"machine":
@@ -670,7 +776,7 @@ func _collect_scrap(node: ItemPickup) -> void:
 	if state.collect_item(node.key, node.item_id, node.amount):
 		_pickups.erase(node)
 		var is_cell: bool = node.item_id == ChunkBuilder.CELL_ID
-		var label := "CÉLULA" if is_cell else "SUCATA"
+		var label := "MUNIÇÃO" if is_cell else "SUCATA"
 		message.emit("%s +%d" % [label, node.amount])
 		if not is_cell:
 			state.heal(2.0)
@@ -679,6 +785,28 @@ func _collect_scrap(node: ItemPickup) -> void:
 		node.queue_free()
 	else:
 		message.emit("INVENTÁRIO CHEIO — ITEM NO CHÃO")
+
+
+## A pistola é um item único no mundo, fora do inventário de sucata: marca a
+## chave no save, arma o jogador e entrega a munição inicial da arma.
+func _collect_weapon(node: ItemPickup) -> void:
+	if not is_instance_valid(node) or state.has_weapon:
+		return
+	state.has_weapon = true
+	state.mark_collected(WEAPON_PICKUP_KEY)
+	var added := START_AMMO
+	if START_AMMO > 0:
+		added -= state.inventory.add_item(ChunkBuilder.CELL_ID, START_AMMO)
+	player.set_armed(true)
+	_weapon_pickup = null
+	node.queue_free()
+	if added > 0:
+		message.emit("PISTOLA EQUIPADA — MUNIÇÃO +%d" % added)
+	else:
+		message.emit("PISTOLA EQUIPADA — INVENTÁRIO CHEIO")
+	AudioDirector.play("pickup", -9.0, 0.82)
+	AudioDirector.play("pistol_impact", -18.0, 0.6)
+	save_game(false)
 
 
 func _collect_core(node: ItemPickup) -> void:
@@ -901,18 +1029,26 @@ func cave_seeker() -> Seeker:
 	return null
 
 
-## Disparo do aturdidor: consome uma célula e faz um hitscan curto. A arma
-## nunca mata — apenas interrompe o Seeker por alguns segundos.
-func fire_stun(origin: Vector3, direction: Vector3) -> bool:
+## Disparo da pistola: consome munição e faz um hitscan curto. A arma nunca
+## mata — apenas interrompe o Seeker por alguns segundos.
+func fire_stun(origin: Vector3, direction: Vector3,
+		muzzle_visual: Vector3 = Vector3.ZERO) -> bool:
 	if state == null or player == null:
 		return false
+	if not state.has_weapon:
+		message.emit("SEM ARMA — ENCONTRE A PISTOLA")
+		AudioDirector.play("ui_deny", -14.0)
+		return false
 	if state.inventory.count(ChunkBuilder.CELL_ID) <= 0:
-		message.emit("SEM CÉLULAS — PROCURE CÉLULAS NO CHÃO")
+		message.emit("SEM MUNIÇÃO — A PISTOLA ESTÁ VAZIA")
 		AudioDirector.play("ui_deny", -14.0)
 		return false
 	state.inventory.remove_item(ChunkBuilder.CELL_ID, 1)
-	AudioDirector.play("stun_shot", -8.0, randf_range(0.96, 1.05))
+	AudioDirector.play("pistol_shot", -8.0, randf_range(0.94, 1.04))
 	var forward := direction.normalized()
+	var tracer_from := muzzle_visual
+	if tracer_from == Vector3.ZERO:
+		tracer_from = origin + forward * 0.45
 	if forward.length_squared() < 0.5:
 		return true
 	var space := get_world_3d().direct_space_state
@@ -920,15 +1056,53 @@ func fire_stun(origin: Vector3, direction: Vector3) -> bool:
 		origin, origin + forward * STUN_RANGE, 0xFFFFFFFF, [player.get_rid()])
 	query.collide_with_areas = false
 	var hit := space.intersect_ray(query)
+	var tracer_to := origin + forward * STUN_RANGE
 	if not hit.is_empty():
+		tracer_to = hit.get("position", tracer_to)
 		var collider = hit.get("collider")
 		if collider is Seeker:
 			(collider as Seeker).stun(STUN_SECONDS)
-			AudioDirector.play("stun_hit", -7.0)
+			AudioDirector.play("pistol_impact", -7.0)
 			message.emit("SEEKER ATORDOADO")
 		else:
-			AudioDirector.play("stun_hit", -16.0, 1.45)
+			AudioDirector.play("pistol_impact", -16.0, 1.45)
+	_spawn_tracer(tracer_from, tracer_to)
 	return true
+
+
+## Traço luminoso curtíssimo entre o cano e o ponto de impacto. Some em ~0,1 s
+## para não poluir a leitura PSX.
+func _spawn_tracer(from: Vector3, to: Vector3) -> void:
+	var distance := from.distance_to(to)
+	if distance < 0.05 or world_root == null:
+		return
+	var mesh_instance := MeshInstance3D.new()
+	mesh_instance.name = "Tracer"
+	var cylinder := CylinderMesh.new()
+	cylinder.top_radius = 0.012
+	cylinder.bottom_radius = 0.012
+	cylinder.height = distance
+	cylinder.radial_segments = 4
+	cylinder.rings = 1
+	mesh_instance.mesh = cylinder
+	var mat := StandardMaterial3D.new()
+	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	mat.albedo_color = Color(1.0, 0.86, 0.52, 0.92)
+	mat.emission_enabled = true
+	mat.emission = Color(1.0, 0.74, 0.34)
+	mat.emission_energy_multiplier = 2.2
+	mesh_instance.material_override = mat
+	mesh_instance.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	world_root.add_child(mesh_instance)
+	var dir := (to - from).normalized()
+	var axis := Vector3.UP.cross(dir)
+	if axis.length_squared() > 0.000001:
+		mesh_instance.basis = Basis(axis.normalized(), Vector3.UP.angle_to(dir))
+	mesh_instance.global_position = from + dir * distance * 0.5
+	var tween := create_tween()
+	tween.tween_property(mat, "albedo_color", Color(1.0, 0.75, 0.42, 0.0), 0.10)
+	tween.tween_callback(mesh_instance.queue_free)
 
 
 func damage_player(amount: float, cause: String = "") -> void:
@@ -1036,6 +1210,16 @@ class BuildNodes:
 		for site in w._lore_sites:
 			var site_pos: Vector3 = site["position"]
 			builder.lore_centers.append(Vector2(site_pos.x, site_pos.z))
+		for structure in w.structures:
+			builder.protected_areas.append({
+				"center": structure["center"],
+				"radius": float(structure["radius"]),
+			})
+		var weapon_anchor := w.machine_pos + GameWorld.WEAPON_OFFSET
+		builder.protected_areas.append({
+			"center": Vector2(weapon_anchor.x, weapon_anchor.z),
+			"radius": 4.5,
+		})
 		w.chunks = ChunkManager.new()
 		w.chunks.name = "Chunks"
 		w.chunks.setup(w.cfg, builder, w._terrain_mat, w._concrete_mat, w._grass_mat,
@@ -1051,6 +1235,8 @@ class BuildNodes:
 		_build_machine()
 		_build_machine_dressing()
 		_build_lore()
+		_build_weapon_pickup()
+		_build_structures()
 		_build_cores()
 		_build_seekers()
 		w._update_sockets()
@@ -1370,6 +1556,276 @@ class BuildNodes:
 		node.set_meta("ground_min", min_ground)
 		return node
 
+	# --- pistola no mundo -------------------------------------------------
+
+	## Bancada improvisada perto do spawn: mesa, munição e a pistola. É o único
+	## ponto que arma o jogador; a chave fica marcada no save ao coletar.
+	func _build_weapon_pickup() -> void:
+		w._weapon_pickup = null
+		if w.state.is_collected(GameWorld.WEAPON_PICKUP_KEY) or w.state.has_weapon:
+			return
+		var anchor: Vector3 = w.machine_pos + GameWorld.WEAPON_OFFSET
+		var table := _grounded("table", anchor.x, anchor.z, deg_to_rad(-34.0), 1.0, true, false)
+		var top: float = float(table.get_meta("grounded_y")) \
+			+ AssetLibrary.collision_size("table").y
+		AssetLibrary.spawn(w.landmarks, "ammo_box",
+			Vector3(anchor.x + 0.56, top + 0.02, anchor.z + 0.06),
+			deg_to_rad(18.0), 1.0, false, "structures")
+		AssetLibrary.spawn(w.landmarks, "ammo_loose",
+			Vector3(anchor.x + 0.30, top + 0.02, anchor.z + 0.36),
+			deg_to_rad(-40.0), 1.0, false, "structures")
+		AssetLibrary.spawn(w.landmarks, "cigs",
+			Vector3(anchor.x + 0.34, top + 0.02, anchor.z - 0.30),
+			deg_to_rad(72.0), 1.0, false, "structures")
+		AssetLibrary.spawn(w.landmarks, "lighter",
+			Vector3(anchor.x - 0.46, top + 0.02, anchor.z - 0.24),
+			0.0, 1.0, false, "structures")
+
+		var pickup := ItemPickup.new()
+		pickup.name = "WeaponPickup"
+		pickup.key = GameWorld.WEAPON_PICKUP_KEY
+		pickup.item_id = "pistola"
+		pickup.display_name = "PISTOLA"
+		pickup.is_weapon = true
+		pickup.position = Vector3(anchor.x - 0.04, top + 0.55, anchor.z - 0.08)
+		w.landmarks.add_child(pickup)
+		w._weapon_pickup = pickup
+
+		var light := OmniLight3D.new()
+		light.position = Vector3(anchor.x, top + 1.05, anchor.z)
+		light.light_color = Color(1.0, 0.76, 0.42)
+		light.light_energy = 1.3
+		light.omni_range = 7.5
+		light.omni_attenuation = 1.3
+		w.landmarks.add_child(light)
+
+	# --- casas, prédios e ruínas ------------------------------------------
+
+	const STOREY := 3.0
+	const UPPER := 2.6
+
+	func _build_structures() -> void:
+		for entry in w.structures:
+			var kind := str(entry["kind"])
+			var center: Vector2 = entry["center"]
+			var node := Node3D.new()
+			node.name = "Structure_%d_%s" % [int(entry["index"]), kind]
+			node.position = Vector3(center.x, float(entry["height"]), center.y)
+			node.rotation.y = float(entry["rotation"])
+			w.landmarks.add_child(node)
+			entry["node"] = node
+			match kind:
+				"building":
+					_build_building(node, entry)
+				"ruin":
+					_build_ruin(node, entry)
+				_:
+					_build_house(node, entry)
+
+	## Instancia um módulo arquitetônico em coordenadas locais da construção.
+	func _place(parent: Node3D, id: String, x: float, z: float, y: float,
+			rot: float = 0.0, scale_mult: float = 1.0,
+			collide: bool = true) -> Node3D:
+		return AssetLibrary.spawn(parent, id, Vector3(x, y, z), rot, scale_mult,
+			collide, "structures")
+
+	func _wall(parent: Node3D, x: float, z: float, y: float,
+			rot: float = 0.0, id: String = "wall_2") -> Node3D:
+		return _place(parent, id, x, z, y, rot, 1.0, true)
+
+	## Portal vazado: o módulo é só visual; ombreiras e verga recebem colisão
+	## para que a parede continue sólida sem fechar a passagem.
+	func _doorway(parent: Node3D, x: float, z: float, y: float,
+			rot: float = 0.0) -> void:
+		_place(parent, "doorway_2", x, z, y, rot, 1.0, false)
+		var side := Vector3(cos(rot), 0.0, -sin(rot))
+		var forward := Vector3(sin(rot), 0.0, cos(rot))
+		for s in [-1.0, 1.0]:
+			_add_box(parent, Vector3(x, y + 1.5, z) + side * (s * 1.52),
+				Vector3(1.02, 3.0, 0.26), Color(0.30, 0.285, 0.255), 0.2, true)
+		_add_box(parent, Vector3(x, y + 2.55, z),
+			Vector3(2.04, 0.9, 0.26), Color(0.30, 0.285, 0.255), 0.2, true)
+		_place(parent, "door_loose", x + side.x, z + side.z,
+			y, rot + PI * 0.5, 1.0, false).position += forward * 0.12
+
+	## Rampa invisível que acompanha a escada de madeira. Sobe de +Z (baixo)
+	## para -Z (alto), com o topo alinhado ao piso superior.
+	func _add_ramp(parent: Node3D, base: Vector3, rise: float, run: float,
+			width: float) -> void:
+		var length := sqrt(run * run + rise * rise)
+		var body := StaticBody3D.new()
+		body.name = "StairRamp"
+		body.position = base + Vector3(0.0, rise * 0.5 - 0.10, 0.0)
+		body.rotation.x = atan2(rise, run)
+		var shape := CollisionShape3D.new()
+		var box := BoxShape3D.new()
+		box.size = Vector3(width, 0.24, length)
+		shape.shape = box
+		body.add_child(shape)
+		parent.add_child(body)
+
+	## Casa térrea de 8 x 8 m: quatro módulos de piso e oito de parede.
+	func _build_house(parent: Node3D, entry: Dictionary) -> void:
+		for cx in [-2.0, 2.0]:
+			for cz in [-2.0, 2.0]:
+				_place(parent, "floor_2", cx, cz, 0.05, 0.0, 1.0, false)
+		_doorway(parent, -2.0, 4.0, 0.0)
+		_wall(parent, 2.0, 4.0, 0.0, 0.0, "window_1")
+		_wall(parent, -2.0, -4.0, 0.0, PI, "wall_2")
+		_wall(parent, 2.0, -4.0, 0.0, PI, "window_2")
+		for cz in [-2.0, 2.0]:
+			_wall(parent, -4.0, cz, 0.0, PI * 0.5, "window_2")
+			_wall(parent, 4.0, cz, 0.0, -PI * 0.5, "wall_2")
+
+		# Telhado plano com uma laje de colisão única.
+		for cx in [-2.0, 2.0]:
+			for cz in [-2.0, 2.0]:
+				_place(parent, "floor_1", cx, cz, 3.0, 0.0, 1.0, false)
+		_add_box(parent, Vector3(0.0, 3.12, 0.0), Vector3(8.5, 0.22, 8.5),
+			Color(0.24, 0.235, 0.225), 0.35, true)
+
+		_house_furniture(parent, entry)
+
+	func _house_furniture(parent: Node3D, entry: Dictionary) -> void:
+		_place(parent, "carpet", 0.0, 0.0, 0.05, 0.0, 1.0, false)
+		_place(parent, "bed", -2.45, -2.55, 0.0, 0.0, 0.9, true)
+		_place(parent, "pillow", -2.45, -3.35, 0.86, 0.0, 1.0, false)
+		_place(parent, "shelf", 3.45, -1.2, 0.0, -PI * 0.5, 1.0, true)
+		_place(parent, "cabinet", -3.5, 1.2, 0.0, PI * 0.5, 1.0, true)
+		_place(parent, "table", 0.7, 1.4, 0.0, 0.35, 1.0, true)
+		_place(parent, "chair", 0.4, 2.55, 0.0, PI, 1.0, true)
+		_place(parent, "chair", 1.7, 0.7, 0.0, -PI * 0.5, 1.0, true)
+		_place(parent, "ceiling_lamp", 0.0, 0.0, 2.95, 0.0, 1.0, false)
+		_place(parent, "cigs", 0.92, 1.10, 0.96, 0.0, 1.0, false)
+		_place(parent, "lighter", 0.42, 1.55, 0.96, 0.0, 1.0, false)
+
+		var light := OmniLight3D.new()
+		light.position = Vector3(0.0, 2.55, 0.0)
+		light.light_color = Color(1.0, 0.78, 0.48)
+		light.light_energy = 1.15
+		light.omni_range = 8.0
+		parent.add_child(light)
+
+		_loot(parent, entry, "ammo", ChunkBuilder.CELL_ID, 4, Vector3(0.7, 1.49, 1.4))
+
+	## Prédio de dois pavimentos (8 x 12 m) com escada e vão no piso superior.
+	func _build_building(parent: Node3D, entry: Dictionary) -> void:
+		for cx in [-2.0, 2.0]:
+			for cz in [-4.0, 0.0, 4.0]:
+				_place(parent, "floor_1", cx, cz, 0.05, 0.0, 1.0, false)
+
+		_doorway(parent, -2.0, 6.0, 0.0)
+		_wall(parent, 2.0, 6.0, 0.0, 0.0, "window_1")
+		_wall(parent, -2.0, -6.0, 0.0, PI, "wall_2")
+		_wall(parent, 2.0, -6.0, 0.0, PI, "window_2")
+		for cz in [-4.0, 0.0, 4.0]:
+			_wall(parent, -4.0, cz, 0.0, PI * 0.5,
+				"window_2" if is_equal_approx(cz, 0.0) else "wall_2")
+			_wall(parent, 4.0, cz, 0.0, -PI * 0.5, "wall_2")
+
+		# Piso superior com vão para a escada (célula x=2, z=0).
+		for cx in [-2.0, 2.0]:
+			for cz in [-4.0, 0.0, 4.0]:
+				if is_equal_approx(cx, 2.0) and is_equal_approx(cz, 0.0):
+					continue
+				_place(parent, "floor_2", cx, cz, UPPER, 0.0, 1.0, false)
+				_add_box(parent, Vector3(cx, UPPER - 0.10, cz),
+					Vector3(4.0, 0.20, 4.0), Color(0.27, 0.265, 0.25), 0.3, true)
+
+		_place(parent, "stairs_wood", 2.0, 0.0, 0.0, 0.0, 1.0, false)
+		_add_ramp(parent, Vector3(2.0, 0.0, 0.0), UPPER, 4.0, 2.0)
+
+		for x in [-2.0, 2.0]:
+			_wall(parent, x, 6.0, UPPER, 0.0, "window_1")
+			_wall(parent, x, -6.0, UPPER, PI, "window_2")
+		for cz in [-4.0, 0.0, 4.0]:
+			_wall(parent, -4.0, cz, UPPER, PI * 0.5, "window_2")
+			_wall(parent, 4.0, cz, UPPER, -PI * 0.5, "window_1")
+
+		for cx in [-2.0, 2.0]:
+			for cz in [-4.0, 0.0, 4.0]:
+				_place(parent, "floor_1", cx, cz, UPPER + STOREY, 0.0, 1.0, false)
+		_add_box(parent, Vector3(0.0, UPPER + STOREY + 0.12, 0.0),
+			Vector3(8.5, 0.22, 12.5), Color(0.23, 0.225, 0.215), 0.4, true)
+
+		_building_furniture(parent, entry)
+
+	func _building_furniture(parent: Node3D, entry: Dictionary) -> void:
+		_place(parent, "carpet", 0.0, 1.0, 0.05, 0.0, 1.0, false)
+		_place(parent, "table", 0.0, 2.6, 0.0, 0.0, 1.0, true)
+		_place(parent, "chair", 0.0, 3.7, 0.0, PI, 1.0, true)
+		_place(parent, "sofa", -2.3, 4.6, 0.0, PI, 1.0, true)
+		_place(parent, "tv_table", 2.0, 4.6, 0.0, PI, 1.0, true)
+		_place(parent, "shelf", -3.5, -3.0, 0.0, PI * 0.5, 1.0, true)
+		_place(parent, "ceiling_lamp", 0.0, 2.0, 2.45, 0.0, 1.0, false)
+
+		var ground_light := OmniLight3D.new()
+		ground_light.position = Vector3(0.0, 2.30, 2.0)
+		ground_light.light_color = Color(1.0, 0.78, 0.48)
+		ground_light.light_energy = 1.0
+		ground_light.omni_range = 8.5
+		parent.add_child(ground_light)
+
+		# Dormitório no pavimento superior.
+		_place(parent, "bed", -2.4, -4.4, UPPER, 0.0, 0.9, true)
+		_place(parent, "pillow", -2.4, -5.2, UPPER + 0.86, 0.0, 1.0, false)
+		_place(parent, "wardrobe", 3.3, -4.8, UPPER, -PI * 0.5, 1.0, true)
+		_place(parent, "shelf", -3.6, -0.6, UPPER, PI * 0.5, 1.0, true)
+		_place(parent, "cabinet", 3.5, -3.6, UPPER, -PI * 0.5, 1.0, true)
+		_place(parent, "ceiling_lamp", 0.0, 0.0, UPPER + 2.55, 0.0, 1.0, false)
+
+		var upper_light := OmniLight3D.new()
+		upper_light.position = Vector3(0.0, UPPER + 2.35, -2.0)
+		upper_light.light_color = Color(1.0, 0.76, 0.46)
+		upper_light.light_energy = 1.0
+		upper_light.omni_range = 8.5
+		parent.add_child(upper_light)
+
+		_loot(parent, entry, "ammo", ChunkBuilder.CELL_ID, 4, Vector3(0.0, 1.49, 2.6))
+
+	## Ruína: casca de paredes quebradas, entulho e uma fogueira baixa.
+	func _build_ruin(parent: Node3D, entry: Dictionary) -> void:
+		_place(parent, "floor_2", -2.0, -1.5, 0.05, 0.0, 1.0, false)
+		_place(parent, "floor_2", 2.0, 1.5, 0.05, 0.12, 1.0, false)
+		_wall(parent, -2.0, 2.0, 0.0, 0.06, "wall_2")
+		_wall(parent, 2.0, -2.0, 0.0, PI * 0.5 + 0.08, "wall_half")
+		_wall(parent, 2.0, 2.0, 0.25, PI * 0.5 - 0.12, "wall_2")
+		_wall(parent, -3.0, -2.0, 0.0, 0.2, "window_2")
+		_place(parent, "concrete_block", 2.0, 2.0, 0.0, 0.4, 1.0, true)
+		_place(parent, "crate", 0.8, 0.2, 0.0, 0.4, 1.0, true)
+		_place(parent, "barrel", -1.6, -0.9, 0.0, 0.2, 1.0, true)
+		_place(parent, "concrete_block", 1.6, -1.2, 0.0, 0.9, 1.0, true)
+		_place(parent, "concrete_block", -0.6, 1.8, 0.0, 1.5, 0.8, true)
+		_place(parent, "pipe_short", 2.6, 0.6, 0.0, 0.4, 1.0, true)
+
+		var light := OmniLight3D.new()
+		light.position = Vector3(0.0, 1.1, 0.0)
+		light.light_color = Color(1.0, 0.62, 0.30)
+		light.light_energy = 0.8
+		light.omni_range = 6.5
+		light.omni_attenuation = 1.4
+		parent.add_child(light)
+		_glow_box(parent, Vector3(0.0, 0.18, 0.0), Vector3(0.30, 0.10, 0.30),
+			Color(1.0, 0.55, 0.24), 0.9)
+		_loot(parent, entry, "ammo", ChunkBuilder.CELL_ID, 3, Vector3(0.8, 1.36, 0.2))
+
+	## Item de saque dentro de uma construção. A chave é determinística e a
+	## coleta passa pelo mesmo inventário dos itens dos chunks.
+	func _loot(parent: Node3D, entry: Dictionary, suffix: String,
+			item_id: String, amount: int, local_pos: Vector3) -> void:
+		var key := "structure:%d:%s" % [int(entry["index"]), suffix]
+		if w.state.is_collected(key):
+			return
+		var pickup := ItemPickup.new()
+		pickup.name = "Loot_%s" % suffix
+		pickup.key = key
+		pickup.item_id = item_id
+		pickup.display_name = "MUNIÇÃO" if item_id == ChunkBuilder.CELL_ID else "SUCATA"
+		pickup.amount = amount
+		pickup.position = local_pos
+		parent.add_child(pickup)
+		w._pickups.append(pickup)
+
 	func _build_lore() -> void:
 		for entry in w._lore_sites:
 			var site_pos: Vector3 = entry["position"]
@@ -1688,7 +2144,7 @@ func _on_chunk_loaded(chunk: Node3D, data: Dictionary) -> void:
 		pickup.key = def["key"]
 		pickup.item_id = def["id"]
 		pickup.amount = def["amount"]
-		pickup.display_name = "CÉLULA" if str(def["id"]) == ChunkBuilder.CELL_ID else "SUCATA"
+		pickup.display_name = "MUNIÇÃO" if str(def["id"]) == ChunkBuilder.CELL_ID else "SUCATA"
 		pickup.position = def["position"] - chunk.position
 		chunk.add_child(pickup)
 		_pickups.append(pickup)

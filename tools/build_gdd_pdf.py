@@ -66,13 +66,13 @@ else:  # fallback para qualquer ambiente sem Arial
     SANS = "Helvetica"
     SANS_BOLD = "Helvetica-Bold"
 
-MARGIN_X = 2.0 * cm
-MARGIN_TOP = 1.8 * cm
-MARGIN_BOTTOM = 1.8 * cm
+MARGIN_X = 1.9 * cm
+MARGIN_TOP = 1.6 * cm
+MARGIN_BOTTOM = 1.6 * cm
 CONTENT_WIDTH = A4[0] - 2 * MARGIN_X
 
-BODY_SIZE = 9.0
-BODY_LEADING = 11.8
+BODY_SIZE = 8.9
+BODY_LEADING = 11.5
 
 
 def inline(text: str) -> str:

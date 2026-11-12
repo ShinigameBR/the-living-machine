@@ -23,6 +23,10 @@ var machine_center := Vector2(1e12, 1e12)
 # Locais de lore e outras áreas protegidas: nada nasce em cima delas.
 var lore_centers: Array[Vector2] = []
 
+# Casas, prédios e ruínas planejados: `{center: Vector2, radius: float}`.
+# Itens, ruínas procedurais, props, vegetação e grama nascem fora delas.
+var protected_areas: Array[Dictionary] = []
+
 # Buracos dos poços das cavernas (mundo): `{center: Vector2, radius: float}`.
 var holes: Array[Dictionary] = []
 
@@ -134,6 +138,8 @@ func _build_items(cx: int, cz: int, origin: Vector2) -> Array:
 			var wz := origin.y + (j + 0.15 + 0.7 * hz) * spacing
 			if not field.is_walkable(wx, wz):
 				continue
+			if _near_protected(wx, wz, 5.0):
+				continue
 			var band := field.band_at(wx, wz)
 			if band < NoiseField.BAND_SAND:
 				continue
@@ -174,6 +180,8 @@ func _build_structures(cx: int, cz: int, origin: Vector2) -> Array:
 		if _near_hole(wx, wz, 18.4):
 			continue
 		if _near_lore(wx, wz, 14.0):
+			continue
+		if _near_protected(wx, wz, 8.0):
 			continue
 		if not field.is_walkable(wx, wz):
 			continue
@@ -351,6 +359,8 @@ func _prop_spot_clear(x: float, z: float, ground: float, items: Array,
 		return false
 	if _near_lore(x, z, 8.0):
 		return false
+	if _near_protected(x, z, 7.0):
+		return false
 	if ground < field.water_y() + 0.9:
 		return false
 	if not field.is_walkable(x, z):
@@ -377,6 +387,14 @@ func _prop_spot_clear(x: float, z: float, ground: float, items: Array,
 func _near_lore(x: float, z: float, radius: float) -> bool:
 	for center in lore_centers:
 		if Vector2(x, z).distance_to(center) < radius:
+			return true
+	return false
+
+
+func _near_protected(x: float, z: float, extra: float) -> bool:
+	for area in protected_areas:
+		var center: Vector2 = area["center"]
+		if Vector2(x, z).distance_to(center) < float(area["radius"]) + extra:
 			return true
 	return false
 
@@ -508,6 +526,8 @@ func _veg_spot_clear(x: float, z: float, ground: float, kind: String, slope_limi
 		return false
 	if _near_lore(x, z, 9.0):
 		return false
+	if _near_protected(x, z, 8.0):
+		return false
 	if ground < field.water_y() + 0.9:
 		return false
 	if not field.is_walkable(x, z):
@@ -547,6 +567,8 @@ func _build_grass(cx: int, cz: int, origin: Vector2) -> Array:
 			var wz := origin.y + (j + field.hash01(i, j, cx + cz) * 3.0) * spacing
 			var band := field.band_at(wx, wz)
 			if band != NoiseField.BAND_FIELD and band != NoiseField.BAND_SAND:
+				continue
+			if _near_protected(wx, wz, 10.0):
 				continue
 			if field.slope_at(wx, wz) > 1.1:
 				continue

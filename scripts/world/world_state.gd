@@ -6,7 +6,7 @@ extends RefCounted
 signal inventory_changed
 signal cores_changed(collected: int, total: int)
 
-const SAVE_VERSION := 1
+const SAVE_VERSION := 2
 const TOTAL_CORES := 6
 
 var world_seed: int = 0
@@ -16,6 +16,8 @@ var cores_collected: int = 0
 var health: float = 100.0
 var elapsed: float = 0.0
 var origin_offset := Vector3.ZERO
+## O jogador começa desarmado; a pistola é encontrada no mundo.
+var has_weapon := false
 
 
 func _init(seed_value: int = 0) -> void:
@@ -30,6 +32,7 @@ func reset(seed_value: int) -> void:
 	health = 100.0
 	elapsed = 0.0
 	origin_offset = Vector3.ZERO
+	has_weapon = false
 	inventory.clear()
 	inventory_changed.emit()
 	cores_changed.emit(cores_collected, TOTAL_CORES)
@@ -82,11 +85,13 @@ func to_save(player_position: Vector3) -> Dictionary:
 		"cores": cores_collected,
 		"health": health,
 		"elapsed": elapsed,
+		"has_weapon": has_weapon,
 		"player": [player_position.x, player_position.y, player_position.z],
 	}
 
 
 func apply_save(data: Dictionary) -> void:
+	var version := int(data.get("version", 1))
 	world_seed = int(data.get("seed", world_seed))
 	collected.clear()
 	for key in data.get("collected", []):
@@ -95,5 +100,7 @@ func apply_save(data: Dictionary) -> void:
 	cores_collected = int(data.get("cores", 0))
 	health = float(data.get("health", 100.0))
 	elapsed = float(data.get("elapsed", 0.0))
+	# Saves da versão 1 sempre tinham a arma em punho.
+	has_weapon = bool(data.get("has_weapon", version < 2))
 	inventory_changed.emit()
 	cores_changed.emit(cores_collected, TOTAL_CORES)

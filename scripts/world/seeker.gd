@@ -86,7 +86,7 @@ func set_active(value: bool) -> void:
 
 
 ## Atordoado pelo disparo: para de caçar e não ataca por alguns segundos.
-## A criatura nunca morre — o aturdidor só compra tempo.
+## A criatura nunca morre — a pistola só compra tempo.
 func stun(seconds: float) -> void:
 	if seconds <= 0.0:
 		return

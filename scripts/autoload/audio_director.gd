@@ -204,14 +204,18 @@ func _build_stream(id: String) -> AudioStreamWAV:
 			return _wav(_mix(
 				_tone(0.36, 132.0, 52.0, 0.32, 2, 0.004, 0.24),
 				_noise(0.28, 0.19, 6.0, 0.12, 197)))
-		"stun_shot":
+		"pistol_shot":
+			# Estalo seco + corpo grave + cauda curta de ambiente: um tiro de
+			# pistola de verdade, não um zumbido de arma de energia.
+			var crack := _noise(0.11, 0.42, 30.0, 0.62, 211)
+			var body := _tone(0.20, 190.0, 58.0, 0.30, 2, 0.001, 0.14)
+			var tail := _noise(0.46, 0.11, 6.5, 0.16, 307)
+			return _wav(_mix(_mix(crack, body), tail))
+		"pistol_impact":
+			# Impacto surdo de projétil com estilhaço curto.
 			return _wav(_mix(
-				_tone(0.16, 960.0, 170.0, 0.16, 2, 0.002, 0.10),
-				_noise(0.10, 0.10, 9.0, 0.20, 211)))
-		"stun_hit":
-			return _wav(_mix(
-				_tone(0.32, 150.0, 44.0, 0.24, 2, 0.004, 0.18),
-				_noise(0.18, 0.24, 7.0, 0.12, 223)))
+				_tone(0.20, 240.0, 70.0, 0.24, 2, 0.002, 0.15),
+				_noise(0.15, 0.18, 14.0, 0.34, 223)))
 	return null
 
 

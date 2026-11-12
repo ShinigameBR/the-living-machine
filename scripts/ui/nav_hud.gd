@@ -83,11 +83,12 @@ func _draw() -> void:
 		_draw_objective_readout()
 
 
-## A mira só aparece quando o jogador está mirando algo interativo ou abrindo
-## a leitura de objetivo com Q. Sem arma em punho, um retículo permanente
-## sugere uma ação que não existe.
+## A mira só aparece quando o jogador está armado e mirando algo interativo, ou
+## abrindo a leitura de objetivo com Q. Sem arma em punho, um retículo
+## permanente sugere uma ação que não existe.
 func reticle_visible() -> bool:
-	var playing := world != null and world.player != null and world.player.input_enabled
+	var playing := world != null and world.player != null and world.player.input_enabled \
+		and world.player.has_weapon()
 	return playing or _focus or _objective_peek
 
 

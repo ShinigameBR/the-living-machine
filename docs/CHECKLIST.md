@@ -27,10 +27,10 @@ Rastreabilidade entre os critérios das atividades e o código deste protótipo.
 | Inventário modelo separado da UI | `inventory.gd` + `world_state.gd` | HUD só escuta `inventory_changed` |
 | Capacidade e empilhamento | `Inventory.CAPACITY = 12`, `stack_limit` | selftest › inventário |
 | Inventário cheio mantém item no chão | `WorldState.collect_item` + `world.gd` | selftest + mensagem na HUD |
-| Save JSON com semente, chaves, inventário, posição | `WorldState.to_save` / `apply_save` | selftest › save (ida e volta) |
+| Save JSON com semente, chaves, inventário, posição e arma | `WorldState.to_save` / `apply_save` | selftest › save (ida e volta, `has_weapon` e compatibilidade v1) |
 | Carregar reconstrói o mundo | `GameWorld.load_game` | playtest: mundo reconstruído, 6 núcleos, 25 chunks |
 | Estados da tabela | ver `README.md` › Estados exigidos | playtest cobre os principais |
-| Props importados em aglomerados determinísticos | `chunk_builder.gd` (`_build_props`), `chunk_manager.gd` (`_add_prop`), `asset_library.gd` (`spawn`) | playtest: 50 props importados no mundo, 60 props rasteiros sem flutuação (pior folga 0,00 m); selftest/import sem erros |
+| Props importados em aglomerados determinísticos | `chunk_builder.gd` (`_build_props`), `chunk_manager.gd` (`_add_prop`), `asset_library.gd` (`spawn`) | playtest: 126 props importados no mundo, 125 props rasteiros sem flutuação (pior folga 0,00 m); selftest/import sem erros |
 | Dressagem da máquina e das cavernas | `world.gd` (`_build_machine_dressing`, `_build_entrance_dressing`) | pórtico, estoque, parede, monitor, passarela, tubulação, escada com trilhos e 6 pedestais dos encaixes; dressing repetido em cada caverna |
 | Vegetação procedural | `vegetation_library.gd`, `vegetation.gdshader`, `chunk_builder.gd` (`_build_vegetation`), `chunk_manager.gd` (`_add_vegetation`) | playtest: 740 instâncias nos 25 chunks, 6 silhuetas, todas com malha/material e nenhuma flutuando (pior 0,00 m) |
 | Buraco negro PSX e gate noturno | `shaders/sky.gdshader` (`black_hole`, `deep`) | blocos de ~0,0135 rad, 5 faixas, anel de fótons duro; visível apenas com noite madura e sol abaixo do horizonte |
@@ -47,19 +47,21 @@ Rastreabilidade entre os critérios das atividades e o código deste protótipo.
 | Fim (derrota) | queda, água tóxica, ataque do seeker, `show_death`, `respawn_player` | teste manual + código |
 | Inimigo | `seeker.gd`, `world.gd` (`_build_seekers`, `seeker_*`), `audio_director.gd` | playtest: 7 seekers (4 de superfície + 1 por caverna), IA suspensa e perigo 0 |
 | Feedback de perigo | `hud.gd` (`_status_label`, `_flash_damage`) | status `SEGURO/ALERTA/PERIGO` + flash vermelho ao levar dano |
-| Aturdidor com munição | `player.gd` (`_build_weapon`, `_fire`), `world.gd` (`fire_stun`), `seeker.gd` (`stun`) | playtest: atordoa sem matar e cada disparo consome uma célula |
+| Pistola coletável e jogador desarmado no início | `player.gd` (`PISTOL_BASIS`, `set_armed`, `has_weapon`), `world.gd` (`_build_weapon_pickup`, `_collect_weapon`), `item_pickup.gd` (`is_weapon`), `world_state.gd` (`has_weapon`) | playtest: começa desarmado e sem munição, coleta a pistola perto do spawn, recebe 12 de munição e a mira aparece |
+| Pistola com munição | `player.gd` (`_fire`), `world.gd` (`fire_stun`, `_spawn_tracer`), `seeker.gd` (`stun`) | playtest: atordoa sem matar, cada disparo consome uma munição e o tracer é gerado |
+| Casas, prédio e ruína | `world.gd` (`_plan_structures`, `_build_house`, `_build_building`, `_build_ruin`, `_add_ramp`), `chunk_builder.gd` (`protected_areas`) | playtest: 4 estruturas, 124 módulos arquitetônicos e 1 rampa; lotes de munição com chave no save |
 | Lanterna reforçada e desligada no início | `player.gd` (`_flashlight_on = false`, `light_energy = 7.8`, `spot_range = 46`) | playtest: lanterna invisível no spawn, energia ≥ 7,5 e alcance ≥ 45 m |
 | Navegação sem feixes | `nav_hud.gd`, `world.gd` (`navigation_targets`, `cave_index_at`) | mapa móvel e indicador `Q` desenhados a partir da posição verdadeira; retículo em jogo |
 | Ciclo dia/noite | `day_night.gd`, `shaders/sky.gdshader` | sol/lua, ciclo na telemetria da pausa, `T` avança 1,5 h |
 | Água com física | `player.gd` (empuxo), `world.gd` (`_update_water_fx`), `water.gdshader` | flutuação, ondas e dano tóxico |
-| Estruturas e props assentados | `chunk_builder.gd` (`_build_structures`, `_build_props`), `asset_library.gd` (`footprint`, `spawn`), `noise_field.gd` (`normal_at`) | sapata enterrada nas ruínas; cada prop amostra a pegada, enterra a base e inclina o visual no declive; playtest: pior folga 0,00 m |
+| Ruínas e props assentados | `chunk_builder.gd` (`_build_structures`, `_build_props`), `asset_library.gd` (`footprint`, `spawn`), `noise_field.gd` (`normal_at`) | sapata enterrada nas ruínas procedurais; cada prop amostra a pegada, enterra a base e inclina o visual no declive; playtest: pior folga 0,00 m |
 | Telas e menus | `menu_screen.gd`, `hud.gd` | título, pausa, morte e vitória navegáveis por teclado e mouse, com foco, telemetria na pausa e sons de interface |
 | Tela cheia e clique de mouse | `project.godot` (base 426×240, `stretch/aspect="keep"`), `scenes/main.tscn` (`SubViewportContainer` com `MOUSE_FILTER_PASS`), `main.gd` (`_toggle_fullscreen`) | playtest: clique aciona botão do menu e movimento do mouse chega à câmera; `F11` registrado |
 | Semente digitada | `menu_screen.gd` (`open_seed_dialog`, `_confirm_seed`), `main.gd` (`_new_game(seed)`) | playtest: diálogo abre, semente inválida é rejeitada e fecha |
-| Áudio procedural | `audio_director.gd`, `player.gd`, `world.gd`, `seeker.gd`, `main.gd` | playtest: 25 efeitos sintetizados (inclui disparo/impacto do aturdidor) + liga/desliga |
+| Áudio procedural | `audio_director.gd`, `player.gd`, `world.gd`, `seeker.gd`, `main.gd` | playtest: 25 efeitos sintetizados (inclui disparo/impacto da pistola) + liga/desliga |
 | Assets e licenças | `assets/` (megapack, psxprops, seeker), `asset_library.gd`; créditos no README/GDD | `assets/seeker/LICENSE.txt`; `artifacts/` fora do build |
 | Crédito apenas na documentação | README/GDD; nenhum nome/matrícula no jogo | ausência de `Expedito`/`20230041629` em `scripts/` |
-| HUD legível | `hud.gd`, `nav_hud.gd` | painel mínimo com rótulos em fonte 6 e contorno 1, retículo de quatro cantoneiras em jogo (ampliado ao mirar interação ou `Q`), bússola de objetivo sob `Q` e mapa topográfico móvel |
+| HUD legível | `hud.gd`, `nav_hud.gd` | painel mínimo com rótulos em fonte 6 e contorno 1, retículo de quatro cantoneiras só com a pistola em punho (ampliado ao mirar interação ou `Q`), bússola de objetivo sob `Q` e mapa topográfico móvel |
 | HUD compacta e ícone próprios | `hud.gd` (painel 96×42, barra 84 px, inventário 280×132), `nav_hud.gd` (retículo + objetivo sob demanda + mapa), `icon.svg`/`icon.ico` gerados por `tools/build_icon.py` | resolução fixa 426×240 com upscale *nearest* em qualquer tela; ícone pixel art 32×32 autoral no projeto e no `.exe` |
 | ≥ 2 conceitos procedurais visíveis | terreno, chunks/floating origin, cavernas, itens, céu noturno, vegetação, áudio, lore, distribuição do seeker e dos props | README › Decisões procedurais |
 | Escopo mínimo cumprido | ver checklist acima | testes automatizados |
@@ -79,7 +81,7 @@ godot --headless --path . -- --playtest
 ## Pendências de entrega (não técnicas)
 
 - [x] Preencher nome/matrícula no README e no GDD: **Expedito Hebert — 20230041629**.
-- [ ] Gravar vídeo de até 5 minutos (terreno, chunks, três cavernas, coleta dos 6 núcleos, aturdidor/células, inventário, save/load, ciclo dia/noite, mapa e encontro com os seekers).
+- [ ] Gravar vídeo de até 5 minutos (terreno, chunks, três cavernas, coleta dos 6 núcleos, pistola/munição, construções, inventário, save/load, ciclo dia/noite, mapa e encontro com os seekers).
 - [x] Gerar o PDF do GDD (3 a 6 páginas): `docs/TheLivingMachine_GDD.pdf` (6 páginas, A4). Regerar com `python tools/build_gdd_pdf.py`.
 - [ ] Postar o checkpoint da Atividade 3 no Discord, se ainda aplicável.
-- [ ] Revisar visualmente os screenshots em `screenshots/` (dia, crepúsculo, noite, `blackhole`, `lore`, seeker, mapa, título), o ícone pixel art e ajustar iluminação/cor se necessário.
+- [ ] Revisar visualmente os screenshots em `screenshots/` (dia, crepúsculo, noite, `blackhole`, `lore`, seeker, mapa, título, `house`, `weapon`), o ícone pixel art e ajustar iluminação/cor se necessário.

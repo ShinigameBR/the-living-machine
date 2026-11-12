@@ -2,9 +2,9 @@
 
 Protótipo de exploração em primeira pessoa com mundo procedural e estética PSX, feito em **Godot 4.7.2** (GL Compatibility).
 
-> A máquina ainda respira. Recupere os seis núcleos espalhados pelo terreno e pelas três cavernas e reative o núcleo central. Algo cego e faminto patrulha as ruínas — e o aturdidor só compra tempo.
+> A máquina ainda respira. Recupere os seis núcleos espalhados pelo terreno e pelas três cavernas e reative o núcleo central. Algo cego e faminto patrulha as ruínas — encontre a pistola e cada tiro apenas compra tempo.
 
-O cenário combina terreno, três cavernas, água e vegetação gerados por código com props PSX importados (pilares, vigas, caixotes, barris, tubulações, monitores, lâmpadas etc.) e o inimigo **The Rumbling Seeker**. Cinco registros de lore — carta, pixação, estátua, maquete e diário — espalham pistas pela megaestrutura.
+O cenário combina terreno, três cavernas, água e vegetação gerados por código com props PSX importados (pilares, vigas, caixotes, barris, tubulações, monitores, lâmpadas, móveis etc.), casas, um prédio de dois pavimentos e uma ruína montados com módulos do pacote. O inimigo é **The Rumbling Seeker**. Cinco registros de lore — carta, pixação, estátua, maquete e diário — espalham pistas pela megaestrutura.
 
 ---
 
@@ -44,7 +44,7 @@ Binário exportado (quando gerado): `build/windows/TheLivingMachine.exe`.
 | Pular | `Espaço` |
 | Olhar | Mouse |
 | Interagir / coletar | `E` |
-| Aturdir Seeker (gasta 1 célula) | Clique esquerdo |
+| Atirar / aturdir Seeker (gasta 1 munição) | Clique esquerdo |
 | Lanterna | `F` |
 | Inventário | `Tab` |
 | Mapa topográfico | `M` |
@@ -62,13 +62,13 @@ Binário exportado (quando gerado): `build/windows/TheLivingMachine.exe`.
 
 ## Objetivo e estados
 
-- **Início:** terminal de título com objetivo, semente, controles e botões para iniciar. A lanterna começa **desligada**, o aturdidor já está em punho e o jogador carrega 8 células. **RETOMAR ÚLTIMO SAVE** reconstrói o mundo a partir do autosave em disco; **CONTINUAR SESSÃO ATUAL** volta ao mundo em memória sem carregar o save; **NOVA EXPEDIÇÃO (SEMENTE)** gera outro mundo.
+- **Início:** terminal de título com objetivo, semente, controles e botões para iniciar. A lanterna começa **desligada** e o jogador começa **desarmado e sem munição**. A pistola está sobre uma bancada improvisada a poucos metros do spawn; ao coletá-la, o jogador recebe **12 munições**. **RETOMAR ÚLTIMO SAVE** reconstrói o mundo a partir do autosave em disco; **CONTINUAR SESSÃO ATUAL** volta ao mundo em memória sem carregar o save; **NOVA EXPEDIÇÃO (SEMENTE)** gera outro mundo.
 - **Nova expedição com semente digitada:** o botão **NOVA EXPEDIÇÃO (SEMENTE)** abre um diálogo onde o jogador digita de 1 a 99999999, pode sortear uma semente aleatória ou cancelar. A semente escolhida reconstrói terreno, caverna, itens e máquina de forma determinística.
 - **Loop:** explorar → consultar o **mapa `M`** e segurar **`Q`** para ver a seta e a distância do objetivo → coletar **6 núcleos** (quatro na superfície, dois no fundo de cavernas) → voltar à máquina central → interagir.
 - **Registros de lore:** cinco pontos fixos por semente (carta, pixação, estátua, maquete e diário) ficam longe do eixo principal. `E` abre o painel de leitura; o registro é arquivado no save e pode ser fechado com `E`, `Esc` ou `Tab`.
 - **Vitória:** com 6/6 núcleos, interagir com a máquina dispara a tela final. É possível continuar explorando ou iniciar nova partida.
 - **Inimigo:** quatro **The Rumbling Seeker** patrulham a superfície e um quinto habita **cada uma das três cavernas** (7 no total). Eles são cegos, mas ouvem o jogador: detectam mais longe à noite e atacam ao encostar. O status no HUD muda para `ALERTA`/`PERIGO` conforme a proximidade.
-- **Aturdidor e munição:** o jogador começa com 8 **células** e um aturdidor em primeira pessoa. O clique esquerdo dispara um feixe de 22 m que **atordoa** o Seeker por 3,4 s, sem matá-lo; cada disparo gasta uma célula. Células também aparecem nos chunks, ao lado da sucata.
+- **Pistola e munição:** a pistola é um item único encontrado perto do spawn; antes dela, o clique esquerdo não dispara. O disparo é um hitscan de 22 m que **atordoa** o Seeker por 3,4 s, sem matá-lo; cada tiro gasta uma munição. Munições também aparecem nos chunks, ao lado da sucata, e dentro das casas, do prédio e da ruína.
 - **Derrota:** vida chega a 0 por queda (> 20 m/s no impacto), pela água tóxica ou pelos ataques do seeker. A tela de morte permite tentar de novo; o inventário e os itens já coletados permanecem, a vida volta a 100.
 - **Ciclo dia/noite:** 9 minutos por ciclo completo; o jogo começa no meio da tarde e a noite revela estrelas, lua, uma megaestrutura em anel e um buraco negro em blocos PSX, visível apenas no fundo da noite. `T` avança 1,5 h para testar a iluminação.
 - **Água:** flutuação com a cabeça fora d'água, movimento reduzido, ondas circulares ao entrar/nadar e dano contínuo por toxicidade.
@@ -96,7 +96,7 @@ O projeto segue a separação pedida na Atividade 3: ruído, chunk, gerenciador 
 | Modelo do inventário (dados + eventos, sem UI) | `scripts/world/inventory.gd` |
 | Orquestração do mundo, caverna, núcleos, máquina e save | `scripts/world/world.gd` |
 | Ciclo dia/noite, sol, lua, luz ambiente e névoa | `scripts/world/day_night.gd` |
-| Jogador em primeira pessoa e aturdidor procedural | `scripts/player/player.gd` |
+| Jogador em primeira pessoa e pistola GLB com recuo/bob | `scripts/player/player.gd` |
 | Item coletável (chave determinística) | `scripts/player/item_pickup.gd` |
 | Síntese e reprodução de todos os sons (sem assets externos) | `scripts/autoload/audio_director.gd` |
 | HUD de jogo (status compacto, integridade, carga e inventário) | `scripts/ui/hud.gd` |
@@ -153,17 +153,17 @@ A posição “verdadeira” é sempre `posição local + origin_offset`. Chunks
 
 - Ruído **independente** do terreno (`Simplex Smooth`, semente `seed + 7919`, escala 0.028, 2 oitavas).
 - Amostragem de 6×6 pontos por chunk; o item nasce quando a densidade passa de **0.66**, a faixa é caminhável (areia/campo/rocha), a inclinação é baixa e o item está acima da água. No máximo 2 itens por chunk.
-- **Dois tipos:** ~66% dos itens são **sucata** (cura 2 de integridade) e ~34% são **células** (munição do aturdidor, 1–2 por coleta). A moeda inicial é 8 células.
+- **Dois tipos:** ~66% dos itens são **sucata** (cura 2 de integridade) e ~34% são **munição** da pistola (1–2 por coleta). O jogador começa com 0 munição; a pistola entrega 12 ao ser coletada.
 - **Chave determinística:** `"%d:%d:%d:%d" % [semente, chunk_x, chunk_z, índice_da_amostra]`. O índice avança mesmo para itens já coletados, então as chaves dos demais nunca mudam.
 - Ao coletar, a chave entra em `WorldState.collected` e o item vai para o inventário. Ao reconstruir o chunk, itens com chave coletada não são instanciados.
 - Núcleos usam chaves próprias (`core:semente:índice`), são únicos (1 por slot) e não nascem pelo mapa de densidade.
 
 ### 6. Inventário separado da UI
 
-- `Inventory` tem 12 slots, pilha de 99 para sucata e células, e 1 para núcleo.
+- `Inventory` tem 12 slots, pilha de 99 para sucata e munição, e 1 para núcleo.
 - Toda alteração emite `changed`; `WorldState` reemite `inventory_changed`; a HUD só redesenha quando recebe o evento — não varre objetos por frame.
 - Adicionar além da capacidade retorna a quantidade que sobrou. A coleta falha com aviso e **o item permanece no chão**.
-- Sucata cura 2 de integridade ao ser coletada. Células alimentam o aturdidor (1 por disparo).
+- Sucata cura 2 de integridade ao ser coletada. Munição alimenta a pistola (1 por disparo).
 
 ### 7. Save/load JSON
 
@@ -171,20 +171,21 @@ Arquivo: `user://the_living_machine_save.json` (`%APPDATA%\Godot\app_userdata\Th
 
 ```json
 {
-  "version": 1,
+  "version": 2,
   "seed": 20251107,
-  "collected": ["20251107:0:0:12", "core:20251107:0"],
+  "collected": ["20251107:0:0:12", "core:20251107:0", "weapon:0"],
   "inventory": [{"id": "sucata", "count": 3}, null],
   "cores": 1,
   "health": 84.0,
   "elapsed": 132.5,
+  "has_weapon": true,
   "player": [12.5, 31.2, -8.0]
 }
 ```
 
 - A posição é a **coordenada global verdadeira** (já considerando o offset acumulado).
 - Autosave ao coletar núcleo e ao vencer; F5 salva, F9 carrega.
-- Carregar reconstrói o mundo a partir da semente, reaplica inventário/chaves/vida/tempo e teleporta o jogador. Se a semente do save for diferente da atual, o mundo atual é descartado e o do save é reconstruído.
+- Carregar reconstrói o mundo a partir da semente, reaplica inventário/chaves/vida/tempo/arma e teleporta o jogador. Se a semente do save for diferente da atual, o mundo atual é descartado e o do save é reconstruído. Saves da versão 1 (sem `has_weapon`) assumem a arma em punho, preservando a compatibilidade.
 
 ### 8. Estética PSX
 
@@ -215,7 +216,7 @@ Arquivo: `user://the_living_machine_save.json` (`%APPDATA%\Godot\app_userdata\Th
 
 - Os feixes verticais foram removidos: quebravam a leitura da megaestrutura e pareciam marcadores de jogo, não parte do mundo.
 - A bússola superior e o radar do canto inferior direito também saíram. Durante o jogo a tela fica limpa e o HUD se resume a um painel mínimo no canto superior esquerdo.
-- No centro, um **retículo de quatro cantoneiras** fica visível durante o jogo, coerente com o aturdidor sempre em punho. Ao mirar algo interativo, as cantoneiras se abrem e mudam para âmbar.
+- No centro, o **retículo de quatro cantoneiras** só aparece depois que o jogador pega a pistola; sem arma, um retículo permanente sugeriria uma ação que não existe. Ao mirar algo interativo, as cantoneiras se abrem e mudam para âmbar.
 - **Segurar `Q`** mostra temporariamente uma **bússola ao redor da mira**: anel graduado, seta para o objetivo mais próximo e uma pílula central com nome e distância. Soltar a tecla esconde tudo.
 - O **mapa `M`** continua disponível: miniatura topográfica do terreno, grade de 50 m, escala, lista de alvos, posição do jogador, coordenadas verdadeiras e estado (superfície/subterrâneo, hora).
 - Cada tipo de alvo tem uma forma própria: losango para núcleos, triângulo para as cavernas, quadrado para a máquina.
@@ -230,14 +231,14 @@ Arquivo: `user://the_living_machine_save.json` (`%APPDATA%\Godot\app_userdata\Th
 - **Diálogo de semente:** campo `LineEdit` com filtro numérico (1–99999999), botão de semente aleatória, validação com mensagem de erro, `Enter` confirma e `Esc`/botão cancela.
 - Navegação por mouse ou teclado (`Tab`/setas + `Enter`); os botões têm estados normal, hover, foco e pressionado, com sons de foco e seleção. O `SubViewportContainer` usa `MOUSE_FILTER_PASS`, então cliques e movimento chegam à interface e à câmera sem conflito.
 - Os menus são desenhados na resolução interna fixa de 426×240 junto com o resto do jogo, mantendo o look PSX. `F11` ou o botão **TELA CHEIA** alternam o modo de janela; a composição não muda porque a base lógica continua 426×240 e o upscale usa letterbox 16:9.
-- A **HUD de jogo é mínima**: painel de 96×42 no canto superior esquerdo com `STATUS`, `INTEGRIDADE` (barra de 84 px) e `CÉLULAS`; inventário de 280×132 sob demanda e retículo de quatro cantoneiras sempre visível em jogo, ampliado durante interação ou `Q`. Nada de bússola, radar, relógio ou dicas de tecla durante a exploração.
+- A **HUD de jogo é mínima**: painel de 96×42 no canto superior esquerdo com `STATUS`, `INTEGRIDADE` (barra de 84 px) e `MUNIÇÃO`; inventário de 280×132 sob demanda e retículo de quatro cantoneiras apenas quando a pistola está em punho, ampliado durante interação ou `Q`. Nada de bússola, radar, relógio ou dicas de tecla durante a exploração.
 - O ícone do projeto (`icon.svg`, e `icon.ico` no executável) é **pixel art 32×32** autoral, ampliada em blocos nítidos: um núcleo âmbar num anel de concreto quebrado, com uma fenda ciano e sinais de vegetação — a mesma ideia do jogo numa silhueta que continua legível em tamanhos pequenos. `tools/build_icon.py` gera as duas versões a partir da mesma grade.
 - O nome e a matrícula do integrante aparecem apenas no README/GDD, não dentro do jogo.
 
 ### 13. Áudio procedural
 
 - `AudioDirector` (autoload) sintetiza **todos** os sons em buffers `AudioStreamWAV` de 22.050 Hz mono no primeiro uso; nenhum arquivo de áudio é importado.
-- Efeitos: passos em terra (3 variações) e na água, pulo, pouso, respingo, coleta de sucata, núcleo, interação, dano, salvar, carregar, vitória, morte, máquina e sons de interface (foco, seleção, voltar, negado).
+- Efeitos: passos em terra (3 variações) e na água, pulo, pouso, respingo, coleta de sucata, núcleo, interação, dano, salvar, carregar, vitória, morte, máquina, **disparo/impacto da pistola** e sons de interface (foco, seleção, voltar, negado).
 - O seeker tem **rugido em loop 3D** (posicional, 2 s sem emenda), um **alarido** ao detectar o jogador e um **impacto** ao atacar.
 - Um drone ambiente de 8 s em loop contínuo toca durante o jogo; pode ser desligado no menu de pausa (`SOM: LIGADO/DESLIGADO`).
 - O gerador usa envelopes de ataque/decay, ondas senoidais/quadradas/serra e ruído filtrado; o tom e o volume variam levemente a cada reprodução para evitar repetição mecânica.
@@ -253,13 +254,15 @@ Arquivo: `user://the_living_machine_save.json` (`%APPDATA%\Godot\app_userdata\Th
 - **Distribuição determinística:** 4 seekers de superfície a 58–170 m da máquina (com 45 m mínimos entre eles) e 1 morador em cada uma das 3 cavernas, no meio do labirinto. Eles não entram no save; ao carregar, são recriados pela semente.
 - **Desempenho e testes:** a IA pode ser suspensa por `set_seekers_active(false)`; o playtest desliga os seekers para validar o fluxo de coleta sem combate.
 
-### 15. Aturdidor e células
+### 15. Pistola e munição
 
-- O aturdidor é montado por código no camera (`player.gd`), com caixas, cano, bobinas emissivas e uma luz de disparo — sem assets externos. Ele fica sempre em punho, o que justifica o retículo permanente.
+- A pistola é o **modelo GLB `pistol_mp_1.glb`** do PSX Mega Pack, em escala real (~11,5 cm de comprimento) e filtro *nearest*, montado no camera (`player.gd`) com `PISTOL_BASIS` para alinhar cano, empunhadura e espessura.
+- O jogador **começa desarmado**. Perto do spawn há uma bancada improvisada com a pistola, uma caixa de munição, um cigarro e um isqueiro. `E` coleta a arma, equipa o modelo, entrega **12 munições** e marca `weapon:0` no save; o item não reaparece depois do load.
 - **Hitscan de 22 m** a partir da câmera. Se acertar um Seeker, `Seeker.stun(3.4)` zera a velocidade, cancela a caça e mantém a criatura viva; o `AnimationPlayer` toca `Hit` e depois volta ao `Idle`.
-- **Munição:** cada disparo consome 1 célula do inventário. Sem célula, o disparo falha com som de negação. O jogador começa com 8; células extras nascem nos chunks como itens.
+- **Munição:** cada disparo consome 1 munição do inventário. Sem arma ou sem munição, o disparo falha com som de negação. O jogador encontra munição nos chunks e em estoques dentro das construções.
+- O disparo toca `pistol_shot`, o impacto toca `pistol_impact` e um **tracer** curtíssimo (≈0,1 s) liga o cano ao ponto atingido, sem poluir a leitura PSX.
 - O consumo e a validação ficam em `GameWorld.fire_stun`, não no jogador, então o teste automatizado exercita o mesmo caminho do jogo.
-- O aturdidor **não mata** e não dá recompensa: ele serve para atravessar uma rota ou ganhar distância, mantendo o seeker como ameaça de posicionamento.
+- A pistola **não mata** e não dá recompensa: ela serve para atravessar uma rota ou ganhar distância, mantendo o seeker como ameaça de posicionamento.
 
 ### 16. Assets importados e créditos
 
@@ -267,7 +270,7 @@ Modelos e texturas usados no protótipo (todos com filtro *nearest*):
 
 | Pacote | Uso no jogo | Origem |
 |---|---|---|
-| **PSX Mega Pack v3.2.1** | Pilares, vigas, paredes, arcos, passarelas, caixotes, barris, tubulações, monitor, lâmpada, vasos, cacto e modelos de sucata | Pacote PSX adquirido pelo autor; modelos em `assets/megapack/` |
+| **PSX Mega Pack v3.2.1** | Pilares, vigas, paredes, arcos, passarelas, caixotes, barris, tubulações, monitor, lâmpada, vasos, cacto, modelos de sucata, **pistola e munição**, **módulos de construção** (paredes, pisos, janelas, portais, escadas) e **móveis/props** (cama, sofá, mesa, cadeira, armário, estante, vaso sanitário, luminárias, tapete, TV etc.) | Pacote PSX adquirido pelo autor; modelos em `assets/megapack/` |
 | **PSX PROPS** | Maleta de circuitos e canivete multiferramenta (variantes de sucata) | Pacote PSX em `assets/psxprops/` |
 | **PSX Combat Meds** | Maleta médica (variante de sucata) | Pacote PSX em `assets/psxprops/` |
 | **The Rumbling Seeker** | Inimigo | `assets/seeker/` — licença *Asset License 1.0* em `assets/seeker/LICENSE.txt` |
@@ -281,7 +284,7 @@ Modelos e texturas usados no protótipo (todos com filtro *nearest*):
 
 - `VegetationLibrary` monta seis silhuetas low-poly por código: duas árvores, arbusto, samambaia, pedra pequena e pedra grande. As malhas usam faces planas, cores por vértice e nenhuma textura.
 - O material `vegetation.gdshader` aplica balanço de vento por altura (a cor alpha de cada vértice funciona como máscara), vertex snap PSX e leitura de cor por vértice.
-- A vegetação nasce em grupos determinísticos por chunk, com proteção de 9 m em volta dos registros de lore, 18 m da máquina e além das bocas dos poços, e fora da água e de encostas íngremes. A base é amostrada na pegada inteira e inclinada conforme a normal. O playtest confirma 740 instâncias nos 25 chunks, com as seis silhuetas e nenhuma flutuando.
+- A vegetação nasce em grupos determinísticos por chunk, com proteção de 9 m em volta dos registros de lore, 18 m da máquina, além das bocas dos poços e **fora das áreas das construções e da bancada da pistola**. A base é amostrada na pegada inteira e inclinada conforme a normal. O playtest confirma 740 instâncias nos 25 chunks, com as seis silhuetas e nenhuma flutuando.
 - Árvores e pedras grandes têm colisão vertical; arbustos, samambaias e pedras pequenas são atravessáveis para não travar a caminhada.
 
 ### 18. Registros de lore
@@ -291,6 +294,15 @@ Modelos e texturas usados no protótipo (todos com filtro *nearest*):
 - `E` abre um painel modal na HUD com título e texto. A leitura é marcada em `WorldState.collected` com a chave `lore:<semente>:<id>`, então o save preserva os registros já encontrados; `E`, `Esc` ou `Tab` fecham o painel e devolvem o controle.
 - O `ChunkBuilder` recebe os centros de lore antes de montar os chunks, então itens, estruturas, props e vegetação não nascem em cima dos registros.
 
+### 19. Casas, prédio e ruínas
+
+- Quatro construções por semente — **duas casas térreas (8×8 m), um prédio de dois pavimentos (8×12 m) e uma ruína aberta** — são planejadas em `GameWorld._plan_structures` entre 88 e 380 m da máquina, em terreno firme e longe das cavernas, núcleos e registros.
+- Cada construção achata localmente o terreno (`NoiseField.flatten_areas`) e entra em `ChunkBuilder.protected_areas`; itens, ruínas procedurais, props e vegetação não nascem dentro da pegada.
+- As paredes, pisos, janelas, portais e escadas são módulos GLB do PSX Mega Pack combinados em `BuildNodes._build_house`, `_build_building` e `_build_ruin`. Cada módulo recebe colisão própria, e portais vazados ganham ombreiras/verga invisíveis para não abrir buracos na parede.
+- O prédio tem escada de madeira visual e uma **rampa de colisão invisível** (`_add_ramp`, subida 2,6 m) que leva ao segundo pavimento, com piso, paredes e mobiliário próprios.
+- O mobiliário usa os novos props: cama, sofá, mesa, cadeiras, armário, estante, vaso sanitário, luminárias, tapete e TV. Cada casa/prédio/ruína guarda um estoque de munição com chave determinística `structure:<índice>:ammo`, preservado pelo save.
+- As construções **não substituem** as ruínas procedurais dos chunks: elas concentram leitura de arquitetura e loot, enquanto o resto do mundo continua aberto.
+
 ---
 
 ## Testes automatizados
@@ -299,12 +311,12 @@ Modelos e texturas usados no protótipo (todos com filtro *nearest*):
 # Sistemas procedurais: ruído, costura, itens, caverna, inventário, save
 godot --headless --path . -- --selftest
 
-# Fluxo jogável completo: spawn, 6 núcleos, vitória, save/load, floating
-# origin, aturdidor, elevador e respawn após o deslocamento de origem
+# Fluxo jogável completo: spawn, pistola, 6 núcleos, vitória, save/load, floating
+# origin, estruturas, elevador e respawn após o deslocamento de origem
 godot --headless --path . -- --playtest
 ```
 
-Resultado atual: **SELFTEST: OK (0 falhas)** e **PLAYTEST: OK (0 falhas)**. O playtest também confere 740 instâncias de vegetação nos 25 chunks com as seis silhuetas, os 5 registros de lore, as 8 animações do seeker, 7 seekers (4 de superfície + 1 por caverna), 3 cavernas, 6 pedestais sob os encaixes da máquina e o ciclo de aturdir/gastar célula.
+Resultado atual: **SELFTEST: OK (0 falhas)** e **PLAYTEST: OK (0 falhas)**. O playtest também confere 740 instâncias de vegetação nos 25 chunks com as seis silhuetas, os 5 registros de lore, as 8 animações do seeker, 7 seekers (4 de superfície + 1 por caverna), 3 cavernas, 6 pedestais sob os encaixes da máquina, 4 construções (124 módulos, 1 rampa) e o ciclo de coletar a pistola/atirar/gastar munição.
 
 Screenshots (gerados com o jogo em execução):
 
@@ -326,6 +338,8 @@ godot --path . -- --shot=map
 godot --path . -- --shot=title
 godot --path . -- --shot=pause
 godot --path . -- --shot=seed
+godot --path . -- --shot=house
+godot --path . -- --shot=weapon
 ```
 
 Arquivos em `screenshots/`.
@@ -343,7 +357,7 @@ Arquivos em `screenshots/`.
 | Save com semente diferente | `load_game` descarta o mundo atual e reconstrói com a semente do arquivo. |
 | Caverna sem entrada/saída | Corredor garantido + elevador em cada uma das 3 cavernas; flood fill mantém a maior região; novas tentativas de semente. |
 | Inventário cheio | Coleta falha com mensagem e o item permanece no chão. |
-| Munição esgotada | `fire_stun` recusa o disparo sem célula e toca som de negação; o aturdidor não trava o jogo. |
+| Munição esgotada | `fire_stun` recusa o disparo sem arma ou sem munição e toca som de negação; a pistola não trava o jogo. |
 | Mapa impossível | Busca de núcleos tenta 90 posições por núcleo e usa posição de emergência documentada; cada caverna tenta 6 sementes. |
 
 ---
@@ -386,7 +400,7 @@ python tools/build_icon.py
 ## Limitações conhecidas / próximos passos
 
 - O áudio é todo sintetizado em runtime; não há trilha musical nem mixagem por categoria (apenas volume por efeito e liga/desliga geral).
-- As ruínas combinam blocos de concreto procedurais com props importados; não há interiores navegáveis.
+- As ruínas procedurais combinam blocos de concreto com props importados; as casas, o prédio e a ruína planejada usam módulos GLB e têm interiores navegáveis, mas sem portas funcionais (as portas são visuais).
 - O `AnimationPlayer` do seeker cobre locomoção, alerta e ataques, mas não há eventos de dano sincronizados aos clipes: o ataque aplica dano no início do one-shot.
 - O painel de lore arquiva a leitura no save, mas não existe um diário navegável para reler os textos depois.
 - Sem controle/gamepad mapeado.
@@ -400,10 +414,10 @@ python tools/build_icon.py
 
 | GDD | Implementado | Motivo |
 |---|---|---|
-| Escopo mínimo com 3 núcleos, máquina e caverna | Entregue e ampliado: 6 núcleos, 3 cavernas e aturdidor com munição | — |
+| Escopo mínimo com 3 núcleos, máquina e caverna | Entregue e ampliado: 6 núcleos, 3 cavernas, 7 seekers e pistola com munição | — |
 | Escopo desejável com áudio, clima e inimigos | Áudio procedural e 7 seekers implementados; clima não | O seeker foi integrado como ameaça principal; clima fica como próximo passo |
 | Múltiplas cavernas | Três cavernas por mundo, com elevador e criatura próprios | Amplia o raio de exploração e usa o mesmo gerador com sementes distintas |
 | Texturas procedurais em todos os materiais | Terreno, água, céu e efeitos procedurais; props usam texturas PSX importadas | Mantém identidade PSX e aproveita os pacotes escolhidos |
 | Tela de seleção de semente | Diálogo digitável no terminal, com semente aleatória e validação | Substitui a dependência de `--seed` para o jogador final |
 | Inimigos simples de perseguição | Seeker cego com patrulha, detecção maior à noite, ataque e áudio 3D | Entrega a fantasia de criatura que caça por som, sem pathfinding complexo |
-| HUD com bússola e radar permanentes | HUD mínima (status/integridade/células), objetivo sob `Q` e telemetria na pausa | Preserva a leitura do mundo e concentra informação secundária no menu `Esc` |
+| HUD com bússola e radar permanentes | HUD mínima (status/integridade/munição), objetivo sob `Q` e telemetria na pausa | Preserva a leitura do mundo e concentra informação secundária no menu `Esc` |

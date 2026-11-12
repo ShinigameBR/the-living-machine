@@ -189,3 +189,28 @@ static func _test_save_roundtrip() -> void:
 	_check(loaded.cores_collected == 1, "núcleos restaurados")
 	_check(is_equal_approx(loaded.health, 42.0), "vida restaurada")
 	_check(is_equal_approx(loaded.elapsed, 12.5), "tempo restaurado")
+
+	# A pistola é parte do progresso: precisa sobreviver ao save/load.
+	state.has_weapon = true
+	var armed := state.to_save(Vector3.ZERO)
+	var armed_loaded := WorldState.new(0)
+	armed_loaded.apply_save(armed)
+	_check(armed_loaded.has_weapon, "pistola restaurada do save")
+	_check(int(armed.get("version", 0)) == WorldState.SAVE_VERSION,
+		"save usa a versão atual (%d)" % WorldState.SAVE_VERSION)
+
+	# Saves antigos (v1) não tinham o campo: assumem arma em punho.
+	var legacy := {
+		"version": 1,
+		"seed": 7,
+		"collected": [],
+		"inventory": [],
+		"cores": 0,
+		"health": 80.0,
+		"elapsed": 1.0,
+		"player": [0.0, 0.0, 0.0],
+	}
+	var legacy_state := WorldState.new(0)
+	legacy_state.apply_save(legacy)
+	_check(legacy_state.has_weapon, "save v1 assume a arma em punho")
+	_check(is_equal_approx(legacy_state.health, 80.0), "save v1 mantém vida")
