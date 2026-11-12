@@ -1,0 +1,1543 @@
+class_name GameWorld
+extends Node3D
+## Orquestra o mundo: ambiente, chunks, caverna, itens, máquina e
+## floating origin. Todo conteúdo 3D vive sob `world_root`, que é deslocado
+## quando o jogador se afasta demais da origem. A posição "verdadeira" é
+## sempre `position + origin_offset`.
+
+signal message(text: String)
+signal lore_revealed(title: String, body: String)
+signal health_changed(value: float)
+signal cores_changed(collected: int, total: int)
+signal victory
+signal player_died
+
+const SAVE_PATH := "user://the_living_machine_save.json"
+const CAVE_DEPTH := 10.0
+const CAVE_CEILING := 8.0
+const SHAFT_HALF := 5.9
+const TOTAL_CORES := WorldState.TOTAL_CORES
+
+var cfg: TerrainConfig
+var field: NoiseField
+var state: WorldState
+var player: Player
+
+var world_root: Node3D
+var chunks: ChunkManager
+var landmarks: Node3D
+var water: MeshInstance3D
+var day_night: DayNightCycle
+
+var cave: CaveGenerator
+var cave_entrance := Vector2.ZERO
+var cave_rim_y := 0.0
+var cave_floor_y := 0.0
+var machine_pos := Vector3.ZERO
+
+var _terrain_mat: ShaderMaterial
+var _concrete_mat: ShaderMaterial
+var _grass_mat: ShaderMaterial
+var _vegetation_mat: ShaderMaterial
+var _cave_mat: ShaderMaterial
+var _sky_mat: ShaderMaterial
+var _water_mat: ShaderMaterial
+var _moon: DirectionalLight3D
+var _pickups: Array[Node] = []
+var _cores: Array[Dictionary] = []
+var _lore_sites: Array[Dictionary] = []
+var _seekers: Array[Seeker] = []
+var _machine_node: Node3D
+var _socket_meshes: Array[MeshInstance3D] = []
+var _lift_node: Node3D
+var _origin_offset := Vector3.ZERO
+var _elapsed := 0.0
+var _toxic_accum := 0.0
+var _damage_sound_cooldown := 0.0
+var _hit_sound_cooldown := 0.0
+var _initialized := false
+var _was_in_water := false
+var _splash_cooldown := 0.0
+var _ripples: Array[Vector4] = [Vector4(0, 0, 99, 0), Vector4(0, 0, 99, 0), Vector4(0, 0, 99, 0)]
+
+
+func _ready() -> void:
+	process_mode = Node.PROCESS_MODE_PAUSABLE
+	_setup_environment()
+
+
+func setup(seed_value: int) -> void:
+	state = WorldState.new(seed_value)
+	player = Player.new()
+	player.world = self
+	add_child(player)
+	player.died.connect(func() -> void: player_died.emit())
+
+	_rebuild(seed_value, {})
+	var spawn := _spawn_position()
+	player.teleport(spawn)
+	chunks.warmup(spawn)
+	_initialized = true
+
+
+func _setup_environment() -> void:
+	_sky_mat = ShaderMaterial.new()
+	_sky_mat.shader = load("res://shaders/sky.gdshader")
+	var sky := Sky.new()
+	sky.sky_material = _sky_mat
+	sky.radiance_size = Sky.RADIANCE_SIZE_32
+
+	var env := Environment.new()
+	env.background_mode = Environment.BG_SKY
+	env.sky = sky
+	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+	env.ambient_light_color = Color(0.55, 0.57, 0.52)
+	env.ambient_light_energy = 0.62
+	env.fog_enabled = true
+	env.fog_light_color = Color(0.42, 0.44, 0.41)
+	env.fog_density = 0.0085
+	env.fog_sky_affect = 0.85
+	env.background_energy_multiplier = 1.0
+	var world_env := WorldEnvironment.new()
+	world_env.environment = env
+	add_child(world_env)
+
+	var sun := DirectionalLight3D.new()
+	sun.rotation_degrees = Vector3(-42.0, -38.0, 0.0)
+	sun.light_color = Color(0.86, 0.87, 0.82)
+	sun.light_energy = 1.25
+	sun.shadow_enabled = true
+	sun.directional_shadow_max_distance = 150.0
+	add_child(sun)
+
+	_moon = DirectionalLight3D.new()
+	_moon.light_color = Color(0.56, 0.68, 0.92)
+	_moon.light_energy = 0.0
+	_moon.shadow_enabled = false
+	add_child(_moon)
+
+	day_night = DayNightCycle.new()
+	day_night.name = "DayNight"
+	add_child(day_night)
+	day_night.setup(env, _sky_mat, sun, _moon)
+
+	_terrain_mat = ShaderMaterial.new()
+	_terrain_mat.shader = load("res://shaders/terrain.gdshader")
+	_concrete_mat = ShaderMaterial.new()
+	_concrete_mat.shader = load("res://shaders/concrete.gdshader")
+	_grass_mat = ShaderMaterial.new()
+	_grass_mat.shader = load("res://shaders/grass.gdshader")
+	_vegetation_mat = ShaderMaterial.new()
+	_vegetation_mat.shader = load("res://shaders/vegetation.gdshader")
+
+
+func _rebuild(seed_value: int, save_data: Dictionary) -> void:
+	_teardown()
+	_plan(seed_value)
+	if save_data.is_empty():
+		state.reset(seed_value)
+	else:
+		state.apply_save(save_data)
+	BuildNodes.new(self).run()
+	_initialized = true
+
+
+func _teardown() -> void:
+	if chunks != null:
+		chunks.reset()
+	if world_root != null:
+		remove_child(world_root)
+		world_root.queue_free()
+	world_root = null
+	chunks = null
+	landmarks = null
+	water = null
+	_cave_mat = null
+	_water_mat = null
+	_was_in_water = false
+	_pickups.clear()
+	_cores.clear()
+	_lore_sites.clear()
+	_seekers.clear()
+	_socket_meshes.clear()
+	_machine_node = null
+	_lift_node = null
+	_origin_offset = Vector3.ZERO
+	state.origin_offset = Vector3.ZERO
+
+
+func _plan(seed_value: int) -> void:
+	cfg = TerrainConfig.new()
+	cfg.world_seed = seed_value
+	field = NoiseField.new(cfg)
+
+	# 1. Posição da máquina (perto da origem, em terra firme).
+	machine_pos = _find_ground_near(Vector2.ZERO, 6.0, 46.0, 0)
+
+	# 2. Entrada da caverna, longe da máquina e acima do nível da água.
+	cave_entrance = _find_cave_entrance()
+	var raw_norm := field.raw_height_norm(cave_entrance.x, cave_entrance.y)
+	field.flatten_center = cave_entrance
+	field.flatten_radius = 14.0
+	field.flatten_height_norm = clampf(raw_norm, cfg.water_level + 0.07, 0.72)
+	cave_rim_y = field.flatten_height_norm * cfg.max_height
+	cave_floor_y = cave_rim_y - CAVE_DEPTH
+
+	cave = CaveGenerator.new()
+	cave.ceiling_height = CAVE_CEILING
+	var cave_ok := cave.generate(seed_value ^ 0x5EEDCAFE, 46, 38, 2.0, cave_floor_y)
+	if not cave_ok:
+		push_warning("Caverna não gerada; usando semente alternativa.")
+		cave.generate(seed_value + 777, 46, 38, 2.0, cave_floor_y)
+	cave.set_origin_from_entrance(cave_entrance)
+	# Garante que o centro do poço caia exatamente na entrada gerada.
+	cave_entrance = Vector2(cave.entrance_world().x, cave.entrance_world().z)
+	cave_rim_y = maxf(cave_rim_y, cave_floor_y + CAVE_DEPTH)
+
+	# 3. Núcleos: dois na superfície e um no fundo da caverna.
+	_plan_cores(seed_value)
+
+	# 4. Registros de lore espalhados longe do eixo principal.
+	_plan_lore(seed_value)
+
+
+func _plan_cores(seed_value: int) -> void:
+	_cores.clear()
+	var rng := RandomNumberGenerator.new()
+	rng.seed = seed_value * 17 + 31
+	var radii := [135.0, 235.0]
+	for i in 2:
+		var found := Vector3.ZERO
+		var ok := false
+		for attempt in 64:
+			var angle := rng.randf() * TAU
+			var radius: float = radii[i] * (0.8 + 0.4 * rng.randf())
+			var x := machine_pos.x + cos(angle) * radius
+			var z := machine_pos.z + sin(angle) * radius
+			if Vector2(x, z).distance_to(cave_entrance) < 16.0:
+				continue
+			if not field.is_walkable(x, z):
+				continue
+			var band := field.band_at(x, z)
+			if band < NoiseField.BAND_SAND or band > NoiseField.BAND_ROCK:
+				continue
+			if field.slope_at(x, z) > 1.15:
+				continue
+			found = Vector3(x, field.height_at(x, z) + 1.1, z)
+			ok = true
+			break
+		if not ok:
+			found = machine_pos + Vector3(30.0 + i * 12.0, 0.0, 0.0)
+			found.y = field.height_at(found.x, found.z) + 1.1
+			push_warning("Núcleo %d em posição de emergência (mapa difícil)." % i)
+		_cores.append({"key": "core:%d:%d" % [seed_value, i], "position": found, "index": i})
+
+	var cave_cells := cave.cells_by_distance()
+	var cave_core_pos := Vector3.ZERO
+	if not cave_cells.is_empty():
+		cave_core_pos = cave_cells[0]["position"] + Vector3(0.0, 0.8, 0.0)
+	else:
+		cave_core_pos = cave.entrance_world() + Vector3(0.0, 0.8, 0.0)
+	_cores.append({"key": "core:%d:%d" % [seed_value, 2], "position": cave_core_pos, "index": 2})
+
+
+## Cinco registros fixos por semente (carta, pixação, estátua, maquete e diário).
+## Cada um tem um texto curto de lore e um prop físico no mundo. As posições
+## entram no ChunkBuilder antes dos chunks carregarem, então nada nasce em cima.
+func _plan_lore(seed_value: int) -> void:
+	_lore_sites.clear()
+	var defs := [
+		{
+			"id": "carta",
+			"kind": "carta",
+			"title": "CARTA DE UMA CRIANÇA",
+			"short": "CARTA",
+			"prompt": "[E]  LER CARTA",
+			"body": "Achei este caderno no setor 9. A máquina não é uma fábrica: é um bicho. Ela come o mato e devolve calor. Se você está lendo isto, ainda dá tempo de desligar. — M.",
+		},
+		{
+			"id": "pixacao",
+			"kind": "pixacao",
+			"title": "PIXAÇÃO NO CONCRETO",
+			"short": "PIXAÇÃO",
+			"prompt": "[E]  LER PIXAÇÃO",
+			"body": "NÃO DESPERTE O CORAÇÃO.\nELE JÁ ESTAVA ACORDADO.\n\nA tinta escorreu antes de secar. Alguém escreveu por cima: 'tarde demais'.",
+		},
+		{
+			"id": "estatua",
+			"kind": "estatua",
+			"title": "ESTÁTUA SEM ROSTO",
+			"short": "ESTÁTUA",
+			"prompt": "[E]  OBSERVAR ESTÁTUA",
+			"body": "A estátua não tem rosto. Os operários diziam que era mais fácil esquecer quem a construiu do que aquilo que ela fazia. A placa foi raspada, mas ainda se lê: 'OBEDIÊNCIA'.",
+		},
+		{
+			"id": "maquete",
+			"kind": "maquete",
+			"title": "MAQUETE DO NÚCLEO",
+			"short": "MAQUETE",
+			"prompt": "[E]  EXAMINAR MAQUETE",
+			"body": "Uma miniatura da máquina, com três esferas nos encaixes. Duas brilham. A terceira foi arrancada e deixou um buraco. No verso da base: 'MEDO É UM PROJETO'.",
+		},
+		{
+			"id": "diario",
+			"kind": "diario",
+			"title": "DIÁRIO DE CAMPO",
+			"short": "DIÁRIO",
+			"prompt": "[E]  LER DIÁRIO",
+			"body": "Dia 41. O ronco não vem do subsolo. Vem de dentro da parede. Não olhe para o buraco à noite. Dia 42. Eu olhei.",
+		},
+	]
+	var rng := RandomNumberGenerator.new()
+	rng.seed = seed_value * 29 + 613
+	for i in defs.size():
+		var def: Dictionary = defs[i]
+		var spot := _find_lore_spot(rng, i)
+		def["position"] = spot
+		def["read_key"] = "lore:%d:%s" % [seed_value, str(def["id"])]
+		_lore_sites.append(def)
+
+
+func _find_lore_spot(rng: RandomNumberGenerator, index: int) -> Vector3:
+	for attempt in 90:
+		var angle := rng.randf() * TAU
+		var radius := rng.randf_range(52.0, 118.0)
+		var x := machine_pos.x + cos(angle) * radius
+		var z := machine_pos.z + sin(angle) * radius
+		if Vector2(x, z).distance_to(cave_entrance) < 26.0:
+			continue
+		if not field.is_walkable(x, z):
+			continue
+		if field.slope_at(x, z) > 0.85:
+			continue
+		var band := field.band_at(x, z)
+		if band < NoiseField.BAND_SAND or band > NoiseField.BAND_ROCK:
+			continue
+		if field.height_at(x, z) < water_y() + 1.4:
+			continue
+		var clear := true
+		for core in _cores:
+			var core_pos: Vector3 = core["position"]
+			if Vector2(x - core_pos.x, z - core_pos.z).length() < 14.0:
+				clear = false
+				break
+		if not clear:
+			continue
+		for site in _lore_sites:
+			var site_pos: Vector3 = site["position"]
+			if Vector2(x - site_pos.x, z - site_pos.z).length() < 34.0:
+				clear = false
+				break
+		if not clear:
+			continue
+		return Vector3(x, field.height_at(x, z), z)
+	# Emergência: anel em volta da máquina, sempre em terra firme.
+	var fallback_angle := TAU * float(index) / 5.0 + 0.9
+	var fx := machine_pos.x + cos(fallback_angle) * 70.0
+	var fz := machine_pos.z + sin(fallback_angle) * 70.0
+	return Vector3(fx, field.height_at(fx, fz), fz)
+
+
+func _find_ground_near(center: Vector2, min_radius: float, max_radius: float, angle_offset: float) -> Vector3:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = cfg.world_seed + int(center.x * 13.0 + center.y * 7.0)
+	for ring in 12:
+		var radius := lerpf(min_radius, max_radius, float(ring) / 11.0)
+		for step in 24:
+			var angle := angle_offset + TAU * float(step) / 24.0 + rng.randf_range(-0.1, 0.1)
+			var x := center.x + cos(angle) * radius
+			var z := center.y + sin(angle) * radius
+			if field.is_walkable(x, z) and field.slope_at(x, z) < 1.4:
+				return Vector3(x, field.height_at(x, z), z)
+	return Vector3(center.x, field.height_at(center.x, center.y), center.y)
+
+
+func _find_cave_entrance() -> Vector2:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = cfg.world_seed + 90210
+	var origin2 := Vector2(machine_pos.x, machine_pos.z)
+	for attempt in 80:
+		var angle := rng.randf() * TAU
+		var radius := rng.randf_range(64.0, 118.0)
+		var x := origin2.x + cos(angle) * radius
+		var z := origin2.y + sin(angle) * radius
+		# alinha ao grid de 2 m para o buraco cair certinho entre os vértices
+		x = roundf(x / cfg.cell_size) * cfg.cell_size
+		z = roundf(z / cfg.cell_size) * cfg.cell_size
+		var h := field.raw_height_norm(x, z)
+		if h < cfg.water_level + 0.13 or h > 0.70:
+			continue
+		if field.slope_at(x, z) > 1.1:
+			continue
+		return Vector2(x, z)
+	# Emergência determinística.
+	var fallback := origin2 + Vector2(0.0, 80.0)
+	fallback.x = roundf(fallback.x / cfg.cell_size) * cfg.cell_size
+	fallback.y = roundf(fallback.y / cfg.cell_size) * cfg.cell_size
+	return fallback
+
+
+func _spawn_position() -> Vector3:
+	var forward := Vector3(0.0, 0.0, 8.0)
+	var pos := machine_pos + forward
+	pos.y = field.height_at(pos.x, pos.z) + 0.4
+	return pos
+
+
+func _process(delta: float) -> void:
+	if not _initialized or state == null or player == null:
+		return
+	_elapsed += delta
+	state.elapsed = _elapsed
+	_damage_sound_cooldown = maxf(0.0, _damage_sound_cooldown - delta)
+	_hit_sound_cooldown = maxf(0.0, _hit_sound_cooldown - delta)
+
+	var true_pos := player.global_position + _origin_offset
+	_apply_floating_origin(true_pos)
+	chunks.update_grid(true_pos)
+	_update_water_fx(delta)
+
+	if player.input_enabled and player._is_in_water():
+		state.damage(4.5 * delta)
+		_toxic_accum += delta
+		if _toxic_accum >= 0.25:
+			_toxic_accum = 0.0
+			health_changed.emit(state.health)
+			if _damage_sound_cooldown <= 0.0:
+				_damage_sound_cooldown = 2.5
+				message.emit("ÁGUA TÓXICA")
+				AudioDirector.play("damage", -21.0, 1.35)
+		if state.health <= 0.0 and player.input_enabled:
+			player.input_enabled = false
+			player.died.emit()
+
+
+func _apply_floating_origin(_true_pos: Vector3) -> void:
+	# A decisão usa a posição *local* (o que está sendo renderizado). A posição
+	# verdadeira nunca muda; apenas a origem do mundo desliza.
+	var local := player.global_position
+	if Vector2(local.x, local.z).length() < cfg.floating_origin_limit:
+		return
+	var shift := Vector3(
+		roundf(local.x / 32.0) * 32.0,
+		0.0,
+		roundf(local.z / 32.0) * 32.0
+	)
+	_origin_offset += shift
+	world_root.position = -_origin_offset
+	player.global_position -= shift
+	state.origin_offset = _origin_offset
+
+
+func _update_water_fx(delta: float) -> void:
+	# A água é tóxica, mas agora tem resposta física: o corpo flutua e a
+	# superfície reage com ondas circulares ao entrar e ao se mover.
+	_splash_cooldown = maxf(0.0, _splash_cooldown - delta)
+	if water != null:
+		var local := player.global_position
+		var snapped := Vector2(roundf(local.x / 64.0) * 64.0, roundf(local.z / 64.0) * 64.0)
+		if Vector2(water.global_position.x, water.global_position.z).distance_squared_to(snapped) > 0.5:
+			water.global_position = Vector3(snapped.x, water_y(), snapped.y)
+
+	var in_water: bool = player._is_in_water()
+	if in_water and not _was_in_water:
+		_spawn_ripple(player.global_position.x, player.global_position.z, 1.0)
+		_splash_cooldown = 0.6
+		AudioDirector.play("splash", -12.0, randf_range(0.90, 1.10))
+	elif in_water and _splash_cooldown <= 0.0:
+		var speed := Vector2(player.velocity.x, player.velocity.z).length()
+		if speed > 1.2:
+			_spawn_ripple(player.global_position.x, player.global_position.z, clampf(speed / 9.0, 0.25, 0.75))
+			_splash_cooldown = 0.38
+	_was_in_water = in_water
+
+	for i in _ripples.size():
+		_ripples[i].z += delta
+	_apply_ripples()
+
+
+func _spawn_ripple(x: float, z: float, strength: float) -> void:
+	# Reaproveita o espaço mais antigo (3 ondas simultâneas).
+	var oldest := 0
+	for i in _ripples.size():
+		if _ripples[i].z > _ripples[oldest].z:
+			oldest = i
+	_ripples[oldest] = Vector4(x, z, 0.0, strength)
+
+
+func _apply_ripples() -> void:
+	if _water_mat == null:
+		return
+	for i in _ripples.size():
+		_water_mat.set_shader_parameter("ripple_%d" % i, _ripples[i])
+
+
+func water_y() -> float:
+	return field.water_y()
+
+
+func character_height_at(x: float, z: float) -> float:
+	return field.height_at(x, z)
+
+
+# --- Interação -------------------------------------------------------------
+
+func find_interaction(from: Vector3, forward: Vector3) -> Dictionary:
+	var best: Dictionary = {}
+	var best_score := 3.6
+
+	for node in _pickups:
+		if not is_instance_valid(node) or node.is_queued_for_deletion():
+			continue
+		if not node.is_inside_tree():
+			continue
+		var to: Vector3 = node.global_position - from
+		var dist: float = to.length()
+		if dist > 3.4:
+			continue
+		if dist > 1.2 and to.normalized().dot(forward) < 0.35:
+			continue
+		if dist < best_score:
+			best_score = dist
+			best = {
+				"kind": "scrap",
+				"node": node,
+				"prompt": "[E]  COLETAR SUCATA",
+			}
+
+	for core in _cores:
+		var node: Node3D = core.get("node")
+		if node == null or not is_instance_valid(node):
+			continue
+		var to: Vector3 = node.global_position - from
+		var dist: float = to.length()
+		if dist > 4.2:
+			continue
+		if dist > 1.4 and to.normalized().dot(forward) < 0.2:
+			continue
+		if dist < best_score + 0.6:
+			best_score = dist
+			best = {
+				"kind": "core",
+				"node": node,
+				"prompt": "[E]  RECOLHER NÚCLEO",
+			}
+
+	for site in _lore_sites:
+		var marker: Node3D = site.get("node")
+		if marker == null or not is_instance_valid(marker) or not marker.is_inside_tree():
+			continue
+		var to: Vector3 = marker.global_position - from
+		var dist: float = to.length()
+		if dist > 4.4:
+			continue
+		if dist > 1.2 and to.normalized().dot(forward) < 0.18:
+			continue
+		if dist < best_score:
+			best_score = dist
+			best = {
+				"kind": "lore",
+				"node": marker,
+				"site": site,
+				"prompt": str(site.get("prompt", "[E]  LER REGISTRO")),
+			}
+
+	if _machine_node != null:
+		var center := _machine_node.global_position + Vector3(0.0, 2.0, 0.0)
+		var dist := from.distance_to(center)
+		if dist < 8.5:
+			var prompt := "[E]  REATIVAR A MÁQUINA"
+			if state.cores_collected < TOTAL_CORES:
+				prompt = "MÁQUINA INERTE — NÚCLEOS %d/%d" % [state.cores_collected, TOTAL_CORES]
+			best = {"kind": "machine", "node": _machine_node, "prompt": prompt}
+			best_score = dist
+
+	if _lift_node != null:
+		var dist := from.distance_to(_lift_node.global_position + Vector3(0.0, 1.0, 0.0))
+		if dist < 3.8 and dist < best_score:
+			best = {"kind": "lift", "node": _lift_node, "prompt": "[E]  SUBIR À SUPERFÍCIE"}
+
+	return best
+
+
+func do_interaction(target: Dictionary, _who: Player) -> void:
+	match str(target.get("kind", "")):
+		"scrap":
+			_collect_scrap(target["node"])
+		"core":
+			_collect_core(target["node"])
+		"machine":
+			_activate_machine()
+		"lift":
+			_use_lift()
+		"lore":
+			_read_lore(target["site"])
+
+
+func _read_lore(site: Dictionary) -> void:
+	var key := str(site.get("read_key", "lore:%s" % str(site.get("id", "?"))))
+	var first := not state.is_collected(key)
+	state.mark_collected(key)
+	lore_revealed.emit(str(site.get("title", "REGISTRO")), str(site.get("body", "")))
+	AudioDirector.play("interact", -13.0)
+	if first:
+		message.emit("REGISTRO ARQUIVADO — %s" % str(site.get("short", "LORE")))
+
+
+func _collect_scrap(node: ItemPickup) -> void:
+	if not is_instance_valid(node):
+		return
+	if state.collect_item(node.key, node.item_id, node.amount):
+		_pickups.erase(node)
+		message.emit("SUCATA +%d" % node.amount)
+		state.heal(2.0)
+		health_changed.emit(state.health)
+		AudioDirector.play("pickup", -11.0, randf_range(0.94, 1.06))
+		node.queue_free()
+	else:
+		message.emit("INVENTÁRIO CHEIO — ITEM NO CHÃO")
+
+
+func _collect_core(node: ItemPickup) -> void:
+	for i in _cores.size():
+		var entry: Dictionary = _cores[i]
+		if entry.get("node") == node:
+			if not state.collect_core(node.key):
+				if state.is_collected(node.key):
+					return
+				message.emit("INVENTÁRIO CHEIO — NÚCLEO NO CHÃO")
+				return
+			node.queue_free()
+			_cores.remove_at(i)
+			cores_changed.emit(state.cores_collected, TOTAL_CORES)
+			message.emit("NÚCLEO %d/%d RECUPERADO" % [state.cores_collected, TOTAL_CORES])
+			AudioDirector.play("core", -7.0)
+			_update_sockets()
+			save_game(false)
+			if state.cores_collected >= TOTAL_CORES:
+				message.emit("A MÁQUINA REAGE — VOLTE AO NÚCLEO CENTRAL")
+			return
+
+
+func _activate_machine() -> void:
+	if state.cores_collected < TOTAL_CORES:
+		message.emit("FALTAM %d NÚCLEOS" % (TOTAL_CORES - state.cores_collected))
+		AudioDirector.play("ui_deny", -12.0)
+		return
+	message.emit("A MÁQUINA DESPERTA")
+	AudioDirector.play("machine", -8.0)
+	victory.emit()
+
+
+func _use_lift() -> void:
+	var true_surface := _surface_exit_position()
+	player.teleport(_to_local(true_surface))
+	chunks.warmup(true_surface)
+	message.emit("DE VOLTA À SUPERFÍCIE")
+	AudioDirector.play("load", -11.0)
+
+
+## Converte uma coordenada global verdadeira para a coordenada renderizada
+## (local ao mundo) considerando o deslocamento acumulado do floating origin.
+func _to_local(true_position: Vector3) -> Vector3:
+	return true_position - _origin_offset
+
+
+## O inverso de `_to_local`: recebe a posição renderizada e devolve a
+## coordenada global verdadeira. Usado pela IA do seeker, que consulta o
+## terreno em coordenadas verdadeiras mas se move em coordenadas locais.
+func _to_true(local_position: Vector3) -> Vector3:
+	return local_position + _origin_offset
+
+
+func _surface_exit_position() -> Vector3:
+	for i in 8:
+		var angle := TAU * float(i) / 8.0 + 0.4
+		var pos := Vector3(
+			cave_entrance.x + cos(angle) * 8.5,
+			0.0,
+			cave_entrance.y + sin(angle) * 8.5
+		)
+		if field.is_walkable(pos.x, pos.z):
+			pos.y = field.height_at(pos.x, pos.z) + 0.4
+			return pos
+	return Vector3(cave_entrance.x, cave_rim_y + 0.5, cave_entrance.y)
+
+
+func _update_sockets() -> void:
+	for i in _socket_meshes.size():
+		var mat: ShaderMaterial = _socket_meshes[i].material_override
+		var lit := i < state.cores_collected
+		mat.set_shader_parameter("glow_color", Color(0.55, 0.9, 0.85) if lit else Color(0.18, 0.22, 0.21))
+		mat.set_shader_parameter("glow_boost", 1.6 if lit else 0.5)
+
+
+# --- Chamadas do jogador / save -------------------------------------------
+
+func new_game(seed_value: int) -> void:
+	_elapsed = 0.0
+	_was_in_water = false
+	_splash_cooldown = 0.0
+	_ripples = [Vector4(0, 0, 99, 0), Vector4(0, 0, 99, 0), Vector4(0, 0, 99, 0)]
+	_rebuild(seed_value, {})
+	var spawn := _spawn_position()
+	player.teleport(spawn)
+	chunks.warmup(spawn)
+	if day_night != null:
+		day_night.set_time(DayNightCycle.START_TIME)
+	message.emit("NOVA EXPEDIÇÃO — SEMENTE %d" % seed_value)
+
+
+## Dados de navegação para a HUD (indicador de objetivo e mapa). As posições são
+## coordenadas globais verdadeiras; a HUD converte com o floating origin.
+func navigation_targets() -> Array[Dictionary]:
+	var out: Array[Dictionary] = []
+	if _machine_node != null and is_instance_valid(_machine_node):
+		out.append({
+			"id": "machine",
+			"label": "NÚCLEO CENTRAL",
+			"short": "MÁQUINA",
+			"kind": "machine",
+			"position": machine_pos + Vector3(0.0, 2.0, 0.0),
+			"underground": false,
+		})
+	for i in _cores.size():
+		var entry: Dictionary = _cores[i]
+		var node: Node3D = entry.get("node")
+		if node == null or not is_instance_valid(node):
+			continue
+		var pos: Vector3 = entry["position"]
+		var core_index := int(entry.get("index", i))
+		out.append({
+			"id": str(entry["key"]),
+			"label": "NÚCLEO %d" % (core_index + 1),
+			"short": "NÚCLEO %d" % (core_index + 1),
+			"kind": "core",
+			"position": pos,
+			"underground": pos.y < cave_rim_y - 4.0,
+		})
+	out.append({
+		"id": "cave",
+		"label": "ENTRADA DA CAVERNA",
+		"short": "CAVERNA",
+		"kind": "cave",
+		"position": Vector3(cave_entrance.x, cave_rim_y, cave_entrance.y),
+		"underground": false,
+	})
+	return out
+
+
+func is_player_underground() -> bool:
+	if player == null or cave == null:
+		return false
+	var true_pos := player.global_position + _origin_offset
+	# A caverna ocupa um retângulo em torno da entrada. Fora dele, estar
+	# abaixo da cota da borda não significa estar no subsolo.
+	var local := Vector2(true_pos.x, true_pos.z) - cave.origin_xz
+	var inside := local.x > -2.0 and local.x < cave.width * cave.cell_size + 2.0 \
+		and local.y > -2.0 and local.y < cave.height * cave.cell_size + 2.0
+	return inside and true_pos.y < cave_rim_y - 2.0
+
+
+# --- Inimigo ---------------------------------------------------------------
+
+func set_seekers_active(value: bool) -> void:
+	for seeker in _seekers:
+		if is_instance_valid(seeker):
+			seeker.set_active(value)
+
+
+func seeker_count() -> int:
+	var count := 0
+	for seeker in _seekers:
+		if is_instance_valid(seeker):
+			count += 1
+	return count
+
+
+func seeker_active_count() -> int:
+	var count := 0
+	for seeker in _seekers:
+		if is_instance_valid(seeker) and seeker.active:
+			count += 1
+	return count
+
+
+## 0 = seguro, 1 = criatura praticamente em cima do jogador. A HUD usa isso
+## para trocar o status e pulsar o aviso vermelho.
+func seeker_danger_level() -> float:
+	if player == null:
+		return 0.0
+	var underground := is_player_underground()
+	var danger := 0.0
+	for seeker in _seekers:
+		if not is_instance_valid(seeker) or not seeker.active:
+			continue
+		if seeker.cave_dweller != underground:
+			continue
+		var dx := seeker.global_position.x - player.global_position.x
+		var dz := seeker.global_position.z - player.global_position.z
+		var dy := absf(seeker.global_position.y - player.global_position.y)
+		if dy > 7.0:
+			continue
+		var distance := Vector2(dx, dz).length()
+		danger = maxf(danger, clampf(1.0 - distance / 26.0, 0.0, 1.0))
+	return danger
+
+
+func surface_seeker() -> Seeker:
+	for seeker in _seekers:
+		if is_instance_valid(seeker) and not seeker.cave_dweller:
+			return seeker
+	return null
+
+
+func cave_seeker() -> Seeker:
+	for seeker in _seekers:
+		if is_instance_valid(seeker) and seeker.cave_dweller:
+			return seeker
+	return null
+
+
+func damage_player(amount: float, cause: String = "") -> void:
+	if amount <= 0.0:
+		return
+	state.damage(amount)
+	health_changed.emit(state.health)
+	if _hit_sound_cooldown <= 0.0:
+		AudioDirector.play("damage", -10.0)
+		_hit_sound_cooldown = 0.35
+	if amount >= 6.0 and cause != "":
+		message.emit("DANO DE %s" % cause)
+
+
+func save_game(announce: bool = true) -> bool:
+	if state == null or player == null:
+		return false
+	var true_pos := player.global_position + _origin_offset
+	var data := state.to_save(true_pos)
+	var file := FileAccess.open(SAVE_PATH, FileAccess.WRITE)
+	if file == null:
+		return false
+	file.store_string(JSON.stringify(data, "\t"))
+	file.close()
+	if announce:
+		message.emit("PROGRESSO SALVO")
+	AudioDirector.play("save", -13.0)
+	return true
+
+
+func has_save() -> bool:
+	return FileAccess.file_exists(SAVE_PATH)
+
+
+func load_game() -> bool:
+	if not has_save():
+		message.emit("NENHUM SAVE ENCONTRADO")
+		return false
+	var file := FileAccess.open(SAVE_PATH, FileAccess.READ)
+	if file == null:
+		return false
+	var parsed = JSON.parse_string(file.get_as_text())
+	file.close()
+	if not parsed is Dictionary:
+		message.emit("SAVE CORROMPIDO")
+		return false
+	var data: Dictionary = parsed
+	var saved_pos := Vector3.ZERO
+	var p = data.get("player", [0.0, 0.0, 0.0])
+	if p is Array and p.size() >= 3:
+		saved_pos = Vector3(float(p[0]), float(p[1]), float(p[2]))
+	var seed_value := int(data.get("seed", cfg.world_seed))
+	_rebuild(seed_value, data)
+	_elapsed = state.elapsed
+	player.teleport(saved_pos)
+	chunks.warmup(saved_pos)
+	player.set_active(player.input_enabled)
+	message.emit("PROGRESSO CARREGADO")
+	AudioDirector.play("load", -12.0)
+	cores_changed.emit(state.cores_collected, TOTAL_CORES)
+	health_changed.emit(state.health)
+	return true
+
+
+func respawn_player() -> void:
+	state.health = 100.0
+	health_changed.emit(state.health)
+	var spawn := _spawn_position()
+	player.teleport(_to_local(spawn))
+	chunks.warmup(spawn)
+	player.set_active(true)
+
+
+func collected_surface_cores() -> int:
+	return state.cores_collected
+
+
+## Construtor interno dos nós. Fica numa classe separada para manter
+## este arquivo legível.
+class BuildNodes:
+	extends RefCounted
+	const SHAFT_HALF := 5.9
+	const CAVE_DEPTH := 10.0
+	var w: GameWorld
+
+	func _init(world: GameWorld) -> void:
+		w = world
+
+	func run() -> void:
+		w.world_root = Node3D.new()
+		w.world_root.name = "WorldRoot"
+		w.add_child(w.world_root)
+
+		w.landmarks = Node3D.new()
+		w.landmarks.name = "Landmarks"
+		w.world_root.add_child(w.landmarks)
+
+		var builder := ChunkBuilder.new(w.cfg, w.field, w.state)
+		builder.hole_enabled = true
+		builder.hole_center = w.cave_entrance
+		builder.hole_radius = SHAFT_HALF - 0.4
+		builder.machine_center = Vector2(w.machine_pos.x, w.machine_pos.z)
+		for site in w._lore_sites:
+			var site_pos: Vector3 = site["position"]
+			builder.lore_centers.append(Vector2(site_pos.x, site_pos.z))
+		w.chunks = ChunkManager.new()
+		w.chunks.name = "Chunks"
+		w.chunks.setup(w.cfg, builder, w._terrain_mat, w._concrete_mat, w._grass_mat,
+			w._vegetation_mat)
+		w.chunks.chunk_loaded.connect(w._on_chunk_loaded)
+		w.chunks.chunk_unloading.connect(w._on_chunk_unloading)
+		w.world_root.add_child(w.chunks)
+
+		_build_water()
+		_build_cave()
+		_build_shaft()
+		_build_entrance_dressing()
+		_build_machine()
+		_build_machine_dressing()
+		_build_lore()
+		_build_cores()
+		_build_seekers()
+		w._update_sockets()
+
+	func _build_water() -> void:
+		var plane := PlaneMesh.new()
+		plane.size = Vector2(1300.0, 1300.0)
+		plane.subdivide_width = 48
+		plane.subdivide_depth = 48
+		w.water = MeshInstance3D.new()
+		w.water.mesh = plane
+		w._water_mat = ShaderMaterial.new()
+		w._water_mat.shader = load("res://shaders/water.gdshader")
+		w.water.material_override = w._water_mat
+		w.water.position.y = w.field.water_y()
+		w.water.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		w._water_mat.render_priority = 1
+		w.world_root.add_child(w.water)
+		w._apply_ripples()
+
+	func _build_cave() -> void:
+		var data := w.cave.build_mesh()
+		var mesh_instance := MeshInstance3D.new()
+		mesh_instance.name = "CaveMesh"
+		mesh_instance.mesh = data["mesh"]
+		var mat: ShaderMaterial = w._concrete_mat.duplicate()
+		mat.set_shader_parameter("tint", Color(0.33, 0.32, 0.285))
+		mat.set_shader_parameter("moss", 0.18)
+		mat.set_shader_parameter("grime", 0.4)
+		mesh_instance.material_override = mat
+		mesh_instance.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+		w.landmarks.add_child(mesh_instance)
+
+		var body := StaticBody3D.new()
+		var shape := CollisionShape3D.new()
+		var concave := ConcavePolygonShape3D.new()
+		concave.backface_collision = true
+		concave.set_faces(data["faces"])
+		shape.shape = concave
+		body.add_child(shape)
+		w.landmarks.add_child(body)
+
+		var entrance := w.cave.entrance_world()
+		var light := OmniLight3D.new()
+		light.position = entrance + Vector3(0.0, 4.0, 0.0)
+		light.light_color = Color(0.95, 0.82, 0.6)
+		light.light_energy = 2.2
+		light.omni_range = 20.0
+		light.omni_attenuation = 1.2
+		w.landmarks.add_child(light)
+
+		var cells := w.cave.cells_by_distance()
+		if not cells.is_empty():
+			var deepest: Dictionary = cells[0]
+			var cave_light := OmniLight3D.new()
+			cave_light.position = deepest["position"] + Vector3(0.0, 3.0, 0.0)
+			cave_light.light_color = Color(0.45, 0.9, 0.82)
+			cave_light.light_energy = 1.6
+			cave_light.omni_range = 14.0
+			w.landmarks.add_child(cave_light)
+
+	func _build_shaft() -> void:
+		var entrance := w.cave_entrance
+		var top := w.cave_rim_y + 0.7
+		var bottom := w.cave_floor_y - 0.4
+		var height := top - bottom
+		var center_y := (top + bottom) * 0.5
+		var wall_length := SHAFT_HALF * 2.0 + 2.4
+		var thickness := 1.3
+
+		var walls := [
+			Vector3(0.0, 0.0, -SHAFT_HALF - thickness * 0.5),
+			Vector3(0.0, 0.0, SHAFT_HALF + thickness * 0.5),
+			Vector3(-SHAFT_HALF - thickness * 0.5, 0.0, 0.0),
+			Vector3(SHAFT_HALF + thickness * 0.5, 0.0, 0.0),
+		]
+		for i in walls.size():
+			var offset: Vector3 = walls[i]
+			var size := Vector3(wall_length, height, thickness)
+			if absf(offset.x) > 0.01:
+				size = Vector3(thickness, height, wall_length)
+			var wall_pos := Vector3(entrance.x + offset.x, center_y, entrance.y + offset.z)
+			_add_box(w.landmarks, wall_pos, size, Color(0.27, 0.26, 0.235), 0.12, true)
+
+		# Plataforma do elevador no fundo do poço.
+		w._lift_node = Node3D.new()
+		w._lift_node.name = "Lift"
+		w.landmarks.add_child(w._lift_node)
+		w._lift_node.position = Vector3(entrance.x, w.cave_floor_y + 0.12, entrance.y)
+		_add_box(w._lift_node, Vector3.ZERO, Vector3(3.4, 0.24, 3.4), Color(0.34, 0.33, 0.30), 0.1, true)
+		_add_box(w._lift_node, Vector3(0.0, 0.18, 1.5), Vector3(3.4, 0.12, 0.12), Color(0.55, 0.45, 0.20), 0.0, false)
+		var lift_light := OmniLight3D.new()
+		lift_light.position = Vector3(0.0, 1.4, 0.0)
+		lift_light.light_color = Color(0.95, 0.78, 0.42)
+		lift_light.light_energy = 1.0
+		lift_light.omni_range = 6.0
+		w._lift_node.add_child(lift_light)
+
+		# Escada de serviço encostada numa das paredes, com trilhos contínuos
+		# ligando o piso ao topo do poço.
+		var ladder_x := entrance.x
+		var ladder_z := entrance.y - SHAFT_HALF + 0.25
+		var last_rung_y := w.cave_floor_y + 0.8
+		var rung_mat: ShaderMaterial = w._concrete_mat.duplicate()
+		rung_mat.set_shader_parameter("tint", Color(0.40, 0.38, 0.31))
+		rung_mat.set_shader_parameter("moss", 0.25)
+		for step in 10:
+			var y := w.cave_floor_y + 0.8 + step * 0.8
+			if y > w.cave_rim_y - 0.4:
+				break
+			var rung := MeshInstance3D.new()
+			var box := BoxMesh.new()
+			box.size = Vector3(2.6, 0.12, 0.12)
+			rung.mesh = box
+			rung.material_override = rung_mat
+			rung.position = Vector3(ladder_x, y, ladder_z)
+			w.landmarks.add_child(rung)
+			last_rung_y = y
+		var rail_bottom := w.cave_floor_y + 0.1
+		var rail_top := last_rung_y + 0.5
+		var rail_height := rail_top - rail_bottom
+		for side in [-1.3, 1.3]:
+			var rail := MeshInstance3D.new()
+			var rail_box := BoxMesh.new()
+			rail_box.size = Vector3(0.12, rail_height, 0.12)
+			rail.mesh = rail_box
+			rail.material_override = rung_mat
+			rail.position = Vector3(ladder_x + side, (rail_bottom + rail_top) * 0.5, ladder_z)
+			w.landmarks.add_child(rail)
+
+	func _build_entrance_dressing() -> void:
+		var entrance := w.cave_entrance
+		# Quatro pilares marcam a boca da caverna a partir de longe.
+		for i in 4:
+			var angle := TAU * float(i) / 4.0 + PI * 0.25
+			var x := entrance.x + cos(angle) * 9.4
+			var z := entrance.y + sin(angle) * 9.4
+			var ground := w.field.height_at(x, z)
+			_grounded("pillar", x, z, angle, 1.0, true, false)
+			if i == 0:
+				_grounded("lamp", x, z, angle, 1.0, false)
+				var lamp_light := OmniLight3D.new()
+				lamp_light.position = Vector3(x, ground + 1.2, z)
+				lamp_light.light_color = Color(1.0, 0.78, 0.46)
+				lamp_light.light_energy = 1.1
+				lamp_light.omni_range = 9.0
+				w.landmarks.add_child(lamp_light)
+
+		# Suprimentos e um monitor no fundo do poço, ao lado do elevador.
+		var floor_y := w.cave_floor_y
+		AssetLibrary.spawn(w.landmarks, "crate", Vector3(entrance.x + 2.9, floor_y, entrance.y - 1.6), 0.35, 1.0)
+		AssetLibrary.spawn(w.landmarks, "barrel", Vector3(entrance.x + 4.2, floor_y, entrance.y - 2.7), 0.0, 1.0)
+		AssetLibrary.spawn(w.landmarks, "barrel_b", Vector3(entrance.x + 3.0, floor_y, entrance.y - 3.3), 0.8, 1.0)
+		AssetLibrary.spawn(w.landmarks, "crate", Vector3(entrance.x - 2.9, floor_y, entrance.y - 2.2), -0.2, 1.0)
+		var wall_crate_top := floor_y + AssetLibrary.collision_size("crate").y
+		AssetLibrary.spawn(w.landmarks, "screen",
+			Vector3(entrance.x - 2.9, wall_crate_top + AssetLibrary.base_offset("screen"),
+				entrance.y - 2.2), PI, 1.0, false)
+		var screen_light := OmniLight3D.new()
+		screen_light.position = Vector3(entrance.x - 2.6, wall_crate_top + 0.7, entrance.y - 2.0)
+		screen_light.light_color = Color(0.48, 0.86, 0.78)
+		screen_light.light_energy = 1.0
+		screen_light.omni_range = 5.5
+		w.landmarks.add_child(screen_light)
+
+		# Tubulação empilhada no canto do poço.
+		for corner in [Vector2(SHAFT_HALF - 1.3, -SHAFT_HALF + 1.3),
+				Vector2(-SHAFT_HALF + 1.3, -SHAFT_HALF + 1.3)]:
+			for i in 3:
+				var y := floor_y + i * 3.3
+				AssetLibrary.spawn(w.landmarks, "pipe",
+					Vector3(entrance.x + corner.x, y, entrance.y + corner.y), 0.0, 1.0, false)
+
+	func _build_machine_dressing() -> void:
+		var base := w.machine_pos
+
+		# Pórtico de pilares em volta da base. As vigas são mais longas que o
+		# modelo original para alcançar os dois pilares e cunhas preenchem a
+		# diferença de cota quando o terreno é inclinado.
+		var portal := [Vector2(-8.0, 4.0), Vector2(8.0, 4.0),
+				Vector2(-8.0, -4.0), Vector2(8.0, -4.0)]
+		var grounds := {}
+		for spec in portal:
+			var x: float = base.x + spec.x
+			var z: float = base.z + spec.y
+			var ground := _site_ground(x, z, Vector2(0.78, 0.78))
+			grounds[spec] = ground
+			AssetLibrary.spawn(w.landmarks, "pillar", Vector3(x, ground - 0.12, z),
+				0.0, 1.0, true, "grounded_props")
+
+		const BEAM_SCALE := 1.65
+		for z_side in [4.0, -4.0]:
+			var left_spec := Vector2(-8.0, z_side)
+			var right_spec := Vector2(8.0, z_side)
+			var left_ground: float = grounds[left_spec]
+			var right_ground: float = grounds[right_spec]
+			var pillar_top := maxf(left_ground, right_ground) + 8.88
+			var beam_y := pillar_top + AssetLibrary.base_offset("beam", BEAM_SCALE)
+			AssetLibrary.spawn(w.landmarks, "beam", Vector3(base.x, beam_y, base.z + z_side),
+				0.0, BEAM_SCALE, false)
+			for spec in [left_spec, right_spec]:
+				var pillar_ground: float = grounds[spec]
+				var gap := pillar_top - (pillar_ground + 8.88)
+				if gap > 0.05:
+					_add_box(w.landmarks,
+						Vector3(base.x + spec.x, pillar_ground + 8.88 + gap * 0.5, base.z + spec.y),
+						Vector3(1.5, gap + 0.24, 1.5), Color(0.27, 0.265, 0.25), 0.2, false)
+
+		# Parede caída e estoque de suprimentos atrás da máquina.
+		var wall_x := base.x - 11.0
+		var wall_z := base.z - 8.0
+		_grounded("wall", wall_x, wall_z, deg_to_rad(22.0), 1.0, true, false)
+
+		var stock := [
+			{"id": "barrel", "x": -8.6, "z": -7.0, "rot": 0.2},
+			{"id": "barrel_b", "x": -9.8, "z": -6.1, "rot": 1.1},
+			{"id": "crate", "x": -7.2, "z": -6.6, "rot": 0.5},
+			{"id": "wood_crate", "x": -8.0, "z": -8.1, "rot": 0.9},
+			{"id": "cardboard", "x": -9.3, "z": -8.4, "rot": 0.0},
+		]
+		for item in stock:
+			var x: float = base.x + float(item["x"])
+			var z: float = base.z + float(item["z"])
+			_grounded(str(item["id"]), x, z, float(item["rot"]))
+
+		# Monitor de controle assentado no topo do caixote, sem enterrar.
+		var monitor_x := base.x
+		var monitor_z := base.z - 7.7
+		var crate := _grounded("crate", monitor_x, monitor_z, 0.1)
+		var crate_top: float = float(crate.get_meta("grounded_y")) \
+			+ AssetLibrary.collision_size("crate").y
+		AssetLibrary.spawn(w.landmarks, "screen",
+			Vector3(monitor_x, crate_top + AssetLibrary.base_offset("screen"), monitor_z),
+			PI, 1.0, false, "prefab_props")
+		var monitor_light := OmniLight3D.new()
+		monitor_light.position = Vector3(monitor_x, crate_top + 0.85, monitor_z)
+		monitor_light.light_color = Color(0.48, 0.86, 0.78)
+		monitor_light.light_energy = 1.0
+		monitor_light.omni_range = 6.0
+		w.landmarks.add_child(monitor_light)
+
+		var lamp_x := base.x + 8.0
+		var lamp_z := base.z - 1.8
+		_grounded("lamp", lamp_x, lamp_z, -0.8, 1.0, false)
+		var service_light := OmniLight3D.new()
+		service_light.position = Vector3(lamp_x, w.field.height_at(lamp_x, lamp_z) + 1.2, lamp_z)
+		service_light.light_color = Color(1.0, 0.78, 0.46)
+		service_light.light_energy = 1.0
+		service_light.omni_range = 8.0
+		w.landmarks.add_child(service_light)
+
+		# Vegetação sobrevivendo junto ao concreto.
+		for spec in [Vector2(7.4, 2.6), Vector2(8.4, 1.8), Vector2(-7.4, 2.4)]:
+			var x: float = base.x + spec.x
+			var z: float = base.z + spec.y
+			var id := "planter" if spec.x < 0.0 or spec.y > 2.2 else "cactus"
+			_grounded(id, x, z, float(int(x * 3.0) % 7), 1.0, false)
+
+		# Passarela elevada atrás da máquina, com apoios que alcançam o chão.
+		var cat_x := base.x
+		var cat_z := base.z - 11.0
+		var cat_ground := _site_ground(cat_x, cat_z, AssetLibrary.footprint("catwalk", 1.0))
+		var cat_base := cat_ground + 3.0
+		AssetLibrary.spawn(w.landmarks, "catwalk",
+			Vector3(cat_x, cat_base + AssetLibrary.base_offset("catwalk"), cat_z),
+			0.0, 1.0, false, "prefab_props")
+		for support in [-3.2, 3.2]:
+			var sx: float = cat_x + float(support)
+			var sz: float = cat_z
+			var sup_ground := _site_ground(sx, sz, Vector2(0.5, 0.5))
+			var needed := maxf(1.0, cat_base - sup_ground + 0.35)
+			var pipe_scale := clampf(needed / AssetLibrary.collision_size("pipe").y, 1.0, 1.8)
+			AssetLibrary.spawn(w.landmarks, "pipe", Vector3(sx, sup_ground - 0.18, sz),
+				0.0, pipe_scale, true)
+			_add_box(w.landmarks, Vector3(sx, sup_ground - 0.30, sz),
+				Vector3(1.05, 0.36, 1.05), Color(0.28, 0.275, 0.255), 0.3, false)
+
+	func _site_ground(x: float, z: float, half: Vector2) -> float:
+		var min_ground := w.field.height_at(x, z)
+		for gz in 3:
+			for gx in 3:
+				var sx := x + (float(gx) - 1.0) * half.x
+				var sz := z + (float(gz) - 1.0) * half.y
+				min_ground = minf(min_ground, w.field.height_at(sx, sz))
+		return min_ground
+
+	## Instancia um prop diretamente no chão, amostrando a pegada inteira e
+	## enterrando a base. `lean` acompanha a normal do terreno até 12°.
+	func _grounded(id: String, x: float, z: float, rot: float,
+			scale_mult: float = 1.0, collide: bool = true, lean: bool = true) -> Node3D:
+		var half := AssetLibrary.footprint(id, scale_mult)
+		var min_ground := _site_ground(x, z, half)
+		var slope := w.field.slope_at(x, z)
+		var embed := 0.05 + slope * 0.06
+		var normal := Vector3.UP
+		if lean:
+			var sampled := w.field.normal_at(x, z)
+			if sampled.distance_squared_to(Vector3.UP) > 0.000001 \
+					and rad_to_deg(Vector3.UP.angle_to(sampled)) <= 12.0:
+				normal = sampled
+		var node := AssetLibrary.spawn(w.landmarks, id, Vector3(x, min_ground - embed, z),
+			rot, scale_mult, collide, "grounded_props", normal)
+		node.set_meta("ground_min", min_ground)
+		return node
+
+	func _build_lore() -> void:
+		for entry in w._lore_sites:
+			var site_pos: Vector3 = entry["position"]
+			var marker := Node3D.new()
+			marker.name = "Lore_%s" % str(entry["id"])
+			marker.position = site_pos + Vector3(0.0, 0.9, 0.0)
+			w.landmarks.add_child(marker)
+			entry["node"] = marker
+			var rot := fposmod(absf(site_pos.x * 7.0 + site_pos.z * 3.0), TAU)
+			match str(entry["kind"]):
+				"carta":
+					_lore_carta(site_pos, rot)
+				"pixacao":
+					_lore_pixacao(site_pos, rot)
+				"estatua":
+					_lore_estatua(site_pos, rot)
+				"maquete":
+					_lore_maquete(site_pos, rot)
+				"diario":
+					_lore_diario(site_pos, rot)
+			var light := OmniLight3D.new()
+			light.position = site_pos + Vector3(0.0, 2.0, 0.0)
+			light.light_color = Color(0.95, 0.66, 0.34)
+			light.light_energy = 0.65
+			light.omni_range = 5.5
+			light.omni_attenuation = 1.4
+			w.landmarks.add_child(light)
+
+	func _lore_carta(pos: Vector3, rot: float) -> void:
+		var crate := _grounded("crate", pos.x, pos.z, rot, 1.0, true)
+		var top := float(crate.get_meta("grounded_y")) + AssetLibrary.collision_size("crate").y
+		AssetLibrary.spawn(w.landmarks, "open_book",
+			Vector3(pos.x, top + 0.02, pos.z), rot + 0.35, 1.0, false, "lore_props")
+		_glow_box(w.landmarks, Vector3(pos.x + 0.34, top + 0.09, pos.z - 0.12),
+			Vector3(0.07, 0.10, 0.07), Color(0.98, 0.76, 0.38), 0.55)
+		_grounded("concrete_block", pos.x - 1.7, pos.z + 0.9, rot + 0.4, 0.7, true, false)
+
+	func _lore_pixacao(pos: Vector3, rot: float) -> void:
+		var wall := _grounded("wall", pos.x, pos.z, rot, 0.9, true, false)
+		var base_y := float(wall.get_meta("grounded_y"))
+		var forward := Vector3(sin(rot), 0.0, cos(rot))
+		var side := Vector3(cos(rot), 0.0, -sin(rot))
+		var colors := [Color(0.70, 0.32, 0.17), Color(0.70, 0.58, 0.20),
+			Color(0.42, 0.58, 0.45)]
+		for row in 4:
+			var count := 3 + (row % 3)
+			for c in count:
+				var offset_x := (float(c) - float(count - 1) * 0.5) * 0.52
+				var p := Vector3(pos.x, base_y + 1.35 + row * 0.44, pos.z) \
+					+ forward * 0.16 + side * offset_x
+				_glow_box(w.landmarks, p, Vector3(0.38, 0.13, 0.045),
+					colors[row % colors.size()], 0.55, rot)
+
+	func _lore_estatua(pos: Vector3, rot: float) -> void:
+		var ground := _site_ground(pos.x, pos.z, Vector2(0.9, 0.9))
+		_add_box(w.landmarks, Vector3(pos.x, ground + 0.50, pos.z),
+			Vector3(1.5, 1.1, 1.5), Color(0.30, 0.30, 0.285), 0.25, true)
+		var top := ground + 1.05
+		var tint := Color(0.36, 0.355, 0.33)
+		_add_box(w.landmarks, Vector3(pos.x, top + 0.06, pos.z),
+			Vector3(1.7, 0.12, 1.7), tint, 0.35, false)
+		_add_box(w.landmarks, Vector3(pos.x - 0.18, top + 0.72, pos.z),
+			Vector3(0.22, 1.30, 0.24), tint, 0.4, false)
+		_add_box(w.landmarks, Vector3(pos.x + 0.18, top + 0.72, pos.z),
+			Vector3(0.22, 1.30, 0.24), tint, 0.4, false)
+		_add_box(w.landmarks, Vector3(pos.x, top + 1.72, pos.z),
+			Vector3(0.70, 0.85, 0.42), tint.lightened(0.05), 0.35, false)
+		_add_box(w.landmarks, Vector3(pos.x, top + 2.30, pos.z),
+			Vector3(0.36, 0.36, 0.36), tint.lightened(0.10), 0.3, false)
+		var arm := MeshInstance3D.new()
+		var mesh := BoxMesh.new()
+		mesh.size = Vector3(0.16, 0.90, 0.16)
+		arm.mesh = mesh
+		arm.position = Vector3(pos.x + 0.44, top + 1.95, pos.z)
+		arm.rotation.z = deg_to_rad(-28.0)
+		var arm_mat: ShaderMaterial = w._concrete_mat.duplicate()
+		arm_mat.set_shader_parameter("tint", tint)
+		arm_mat.set_shader_parameter("moss", 0.4)
+		arm.material_override = arm_mat
+		w.landmarks.add_child(arm)
+		AssetLibrary.spawn(w.landmarks, "plate",
+			Vector3(pos.x, top + 0.13, pos.z), rot + 0.2, 1.0, false, "lore_props")
+
+	func _lore_maquete(pos: Vector3, rot: float) -> void:
+		var crate := _grounded("crate", pos.x, pos.z, rot, 1.0, true)
+		var crate_top: float = float(crate.get_meta("grounded_y")) \
+			+ AssetLibrary.collision_size("crate").y
+		var deck := crate_top + 0.10
+		_add_box(w.landmarks, Vector3(pos.x, crate_top + 0.05, pos.z),
+			Vector3(2.2, 0.10, 1.4), Color(0.30, 0.295, 0.275), 0.15, false)
+		_add_box(w.landmarks, Vector3(pos.x, deck + 0.06, pos.z),
+			Vector3(1.5, 0.12, 1.5), Color(0.26, 0.26, 0.245), 0.2, false)
+		var mbase := deck + 0.12
+		_add_box(w.landmarks, Vector3(pos.x, mbase + 0.34, pos.z),
+			Vector3(0.62, 0.68, 0.62), Color(0.34, 0.335, 0.31), 0.25, false)
+		_add_box(w.landmarks, Vector3(pos.x, mbase + 0.95, pos.z),
+			Vector3(0.26, 0.60, 0.26), Color(0.42, 0.41, 0.38), 0.2, false)
+		var ring := MeshInstance3D.new()
+		var torus := TorusMesh.new()
+		torus.inner_radius = 0.34
+		torus.outer_radius = 0.46
+		torus.rings = 8
+		torus.ring_segments = 6
+		ring.mesh = torus
+		ring.position = Vector3(pos.x, mbase + 1.10, pos.z)
+		var ring_mat: ShaderMaterial = w._concrete_mat.duplicate()
+		ring_mat.set_shader_parameter("tint", Color(0.42, 0.41, 0.38))
+		ring_mat.set_shader_parameter("moss", 0.15)
+		ring.material_override = ring_mat
+		w.landmarks.add_child(ring)
+		for i in 3:
+			var angle := TAU * float(i) / 3.0 - PI * 0.5
+			var p := Vector3(pos.x + cos(angle) * 0.33, mbase + 0.42, pos.z + sin(angle) * 0.33)
+			_glow_box(w.landmarks, p, Vector3(0.16, 0.16, 0.16),
+				Color(0.55, 0.90, 0.85) if i < 2 else Color(0.18, 0.22, 0.21),
+				1.1 if i < 2 else 0.25)
+		AssetLibrary.spawn(w.landmarks, "sign",
+			Vector3(pos.x, deck + 0.11, pos.z - 0.86), rot, 0.75, false, "lore_props")
+
+	func _lore_diario(pos: Vector3, rot: float) -> void:
+		var crate := _grounded("crate", pos.x, pos.z, rot, 1.0, true)
+		var top := float(crate.get_meta("grounded_y")) + AssetLibrary.collision_size("crate").y
+		AssetLibrary.spawn(w.landmarks, "notebook",
+			Vector3(pos.x, top + 0.02, pos.z), rot + 0.20, 1.0, false, "lore_props")
+		AssetLibrary.spawn(w.landmarks, "photo_frame",
+			Vector3(pos.x + 0.52, top + 0.02, pos.z + 0.16), rot - 0.30, 1.0, false, "lore_props")
+		_grounded("barrel", pos.x - 1.25, pos.z - 0.40, rot + 0.6)
+		_grounded("lamp", pos.x + 1.30, pos.z - 0.90, rot + 2.1, 1.0, false)
+
+	func _glow_box(parent: Node3D, pos: Vector3, size: Vector3, color: Color,
+			boost: float = 0.9, rot_y: float = 0.0) -> MeshInstance3D:
+		var box := BoxMesh.new()
+		box.size = size
+		var instance := MeshInstance3D.new()
+		instance.mesh = box
+		instance.position = pos
+		instance.rotation.y = rot_y
+		var mat := ShaderMaterial.new()
+		mat.shader = load("res://shaders/item.gdshader")
+		mat.set_shader_parameter("glow_color", color)
+		mat.set_shader_parameter("glow_boost", boost)
+		mat.set_shader_parameter("pulse_speed", 0.6)
+		instance.material_override = mat
+		parent.add_child(instance)
+		return instance
+
+	func _build_seekers() -> void:
+		w._seekers.clear()
+		var rng := RandomNumberGenerator.new()
+		rng.seed = w.cfg.world_seed ^ 0xA11CE
+
+		var placed := 0
+		for attempt in 260:
+			if placed >= 2:
+				break
+			var angle := rng.randf() * TAU
+			var radius := rng.randf_range(60.0, 140.0)
+			var x := w.machine_pos.x + cos(angle) * radius
+			var z := w.machine_pos.z + sin(angle) * radius
+			if Vector2(x, z).distance_to(w.cave_entrance) < 24.0:
+				continue
+			if not w.field.is_walkable(x, z):
+				continue
+			if w.field.slope_at(x, z) > 0.9:
+				continue
+			var ground := w.field.height_at(x, z)
+			if ground < w.water_y() + 1.5:
+				continue
+			_spawn_seeker(Vector3(x, ground, z), false, "Seeker_Surface_%d" % placed)
+			placed += 1
+
+		if placed == 0:
+			var fallback := w._find_ground_near(Vector2(w.machine_pos.x, w.machine_pos.z),
+				64.0, 120.0, 1.9)
+			_spawn_seeker(fallback, false, "Seeker_Surface_0")
+
+		var cells := w.cave.cells_by_distance()
+		if not cells.is_empty():
+			var index := clampi(cells.size() / 3, 0, cells.size() - 1)
+			var cell: Dictionary = cells[index]
+			var pos: Vector3 = cell["position"] + Vector3(0.0, 0.12, 0.0)
+			_spawn_seeker(pos, true, "Seeker_Cave")
+
+	func _spawn_seeker(pos: Vector3, dweller: bool, node_name: String) -> void:
+		var seeker := Seeker.new()
+		seeker.name = node_name
+		seeker.world = w
+		seeker.cave_dweller = dweller
+		seeker.home = pos
+		seeker.home_radius = 8.0 if dweller else 13.0
+		seeker.position = pos
+		w.landmarks.add_child(seeker)
+		w._seekers.append(seeker)
+
+	func _build_machine() -> void:
+		var base := w.machine_pos
+		w._machine_node = Node3D.new()
+		w._machine_node.name = "TheMachine"
+		w.landmarks.add_child(w._machine_node)
+		w._machine_node.position = base
+
+		_add_box(w._machine_node, Vector3(0.0, 0.35, 0.0), Vector3(11.0, 1.4, 11.0), Color(0.30, 0.30, 0.285), 0.35, true)
+		_add_box(w._machine_node, Vector3(0.0, 4.8, 0.0), Vector3(3.6, 8.0, 3.6), Color(0.34, 0.335, 0.31), 0.30, true)
+		_add_box(w._machine_node, Vector3(0.0, 9.1, 0.0), Vector3(5.4, 0.9, 5.4), Color(0.26, 0.255, 0.24), 0.4, true)
+		_add_box(w._machine_node, Vector3(0.0, 10.2, 0.0), Vector3(1.4, 1.4, 1.4), Color(0.42, 0.41, 0.38), 0.25, true)
+
+		# Três encaixes de núcleo ao redor da base, cada um sobre um pedestal
+		# que nasce no topo da laje (nada flutua).
+		for i in 3:
+			var angle := TAU * float(i) / 3.0 - PI * 0.5
+			var support := _add_box(w._machine_node,
+				Vector3(cos(angle) * 3.7, 1.55, sin(angle) * 3.7),
+				Vector3(0.85, 1.0, 0.85), Color(0.24, 0.245, 0.23), 0.35, false)
+			support.name = "SocketSupport_%d" % i
+			support.set_meta("fixture", "socket_support")
+			var socket := MeshInstance3D.new()
+			var sphere := SphereMesh.new()
+			sphere.radius = 0.55
+			sphere.height = 1.1
+			sphere.radial_segments = 7
+			sphere.rings = 4
+			socket.mesh = sphere
+			var mat := ShaderMaterial.new()
+			mat.shader = load("res://shaders/item.gdshader")
+			mat.set_shader_parameter("glow_color", Color(0.18, 0.22, 0.21))
+			mat.set_shader_parameter("glow_boost", 0.5)
+			socket.material_override = mat
+			socket.position = Vector3(cos(angle) * 3.7, 2.15, sin(angle) * 3.7)
+			w._machine_node.add_child(socket)
+			w._socket_meshes.append(socket)
+
+		var heart := MeshInstance3D.new()
+		var heart_mesh := SphereMesh.new()
+		heart_mesh.radius = 0.85
+		heart_mesh.height = 1.7
+		heart_mesh.radial_segments = 8
+		heart_mesh.rings = 4
+		heart.mesh = heart_mesh
+		var heart_mat := ShaderMaterial.new()
+		heart_mat.shader = load("res://shaders/item.gdshader")
+		heart_mat.set_shader_parameter("glow_color", Color(0.75, 0.42, 0.20))
+		heart_mat.set_shader_parameter("glow_boost", 0.9)
+		heart_mat.set_shader_parameter("pulse_speed", 1.1)
+		heart.material_override = heart_mat
+		heart.position = Vector3(0.0, 11.4, 0.0)
+		heart.name = "Heart"
+		w._machine_node.add_child(heart)
+
+		var light := OmniLight3D.new()
+		light.position = Vector3(0.0, 5.0, 0.0)
+		light.light_color = Color(0.95, 0.62, 0.32)
+		light.light_energy = 1.8
+		light.omni_range = 16.0
+		w._machine_node.add_child(light)
+
+	func _build_cores() -> void:
+		for entry in w._cores:
+			var key: String = entry["key"]
+			if w.state.is_collected(key):
+				continue
+			var pos: Vector3 = entry["position"]
+			var pickup := ItemPickup.new()
+			pickup.key = key
+			pickup.item_id = "nucleo"
+			pickup.display_name = "NÚCLEO"
+			pickup.is_core = true
+			pickup.position = pos
+			w.landmarks.add_child(pickup)
+			entry["node"] = pickup
+
+	func _add_box(parent: Node3D, pos: Vector3, size: Vector3, tint: Color, moss: float, collide: bool) -> MeshInstance3D:
+		var box := BoxMesh.new()
+		box.size = size
+		var instance := MeshInstance3D.new()
+		instance.mesh = box
+		instance.position = pos
+		var mat: ShaderMaterial = w._concrete_mat.duplicate()
+		mat.set_shader_parameter("tint", tint)
+		mat.set_shader_parameter("moss", moss)
+		instance.material_override = mat
+		instance.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+		parent.add_child(instance)
+		if collide:
+			var body := StaticBody3D.new()
+			body.position = pos
+			var shape := CollisionShape3D.new()
+			var box_shape := BoxShape3D.new()
+			box_shape.size = size
+			shape.shape = box_shape
+			body.add_child(shape)
+			parent.add_child(body)
+		return instance
+
+
+# --- Callbacks de chunks ---------------------------------------------------
+
+func _on_chunk_loaded(chunk: Node3D, data: Dictionary) -> void:
+	for def in data["items"]:
+		var pickup := ItemPickup.new()
+		pickup.key = def["key"]
+		pickup.item_id = def["id"]
+		pickup.amount = def["amount"]
+		pickup.display_name = "SUCATA"
+		pickup.position = def["position"] - chunk.position
+		chunk.add_child(pickup)
+		_pickups.append(pickup)
+
+
+func _on_chunk_unloading(chunk: Node3D) -> void:
+	var kept: Array[Node] = []
+	for node in _pickups:
+		if not is_instance_valid(node) or node.is_queued_for_deletion():
+			continue
+		# Itens pertencem ao chunk que está saindo: descarta a referência antes
+		# de o nó ser removido da árvore (evita acessar global_position fora dela).
+		if chunk.is_ancestor_of(node):
+			continue
+		kept.append(node)
+	_pickups = kept

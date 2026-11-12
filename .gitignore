@@ -1,0 +1,24 @@
+# Godot
+.godot/
+*.translation
+
+# Ferramentas/ambiente (não fazem parte do jogo)
+node_modules/
+package.json
+package-lock.json
+
+# Pacotes originais baixados (grandes demais para o repositório)
+artifacts/
+
+# Export/build
+build/
+export/
+
+# Sistema
+Thumbs.db
+desktop.ini
+.DS_Store
+
+# Temporários
+*.tmp
+*.log

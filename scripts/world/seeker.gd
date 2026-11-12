@@ -1,0 +1,299 @@
+class_name Seeker
+extends CharacterBody3D
+## The Rumbling Seeker: uma criatura cega que patrulha ruínas e cavernas.
+## O ronco grave funciona como aviso; à noite ela detecta o jogador de mais
+## longe. Não pode ser morta no protótipo: é um perigo de posicionamento.
+
+enum Mode { WANDER, HUNT }
+
+const GRAVITY := 26.0
+const ACCELERATION := 9.0
+const WANDER_SPEED := 1.7
+const CHASE_SPEED := 6.3
+const ATTACK_RANGE := 2.7
+const ATTACK_DAMAGE := 16.0
+const ATTACK_COOLDOWN := 1.35
+const LOSE_RANGE := 44.0
+## Fora deste raio (ou no bioma errado) a criatura fica dormente e ancorada em
+## casa. Isso evita que ela caia em chunks descarregados longe do jogador.
+const SIM_RANGE := 90.0
+
+var world: GameWorld
+var home := Vector3.ZERO
+var home_radius := 13.0
+var cave_dweller := false
+var active := true
+
+var _mode := Mode.WANDER
+var _wander_target := Vector3.ZERO
+var _wander_timer := 0.0
+var _attack_cooldown := 0.0
+var _stuck_time := 0.0
+var _avoid_time := 0.0
+var _avoid_side := 1.0
+var _rumble: AudioStreamPlayer3D
+var _rng := RandomNumberGenerator.new()
+var _anim: AnimationPlayer
+var _anim_state := ""
+var _attack_side := false
+
+
+func _ready() -> void:
+	_rng.seed = int(absf(home.x * 131.0 + home.z * 17.0)) + 7
+	var capsule := CapsuleShape3D.new()
+	capsule.radius = 0.62
+	capsule.height = 2.5
+	var shape := CollisionShape3D.new()
+	shape.shape = capsule
+	shape.position.y = 1.25
+	add_child(shape)
+
+	floor_snap_length = 0.6
+	floor_max_angle = deg_to_rad(58.0)
+	slide_on_ceiling = true
+
+	var visual := AssetLibrary.make("seeker")
+	visual.name = "Body"
+	add_child(visual)
+	_anim = visual.find_child("AnimationPlayer", true, false) as AnimationPlayer
+	if _anim != null:
+		_anim.animation_finished.connect(_on_animation_finished)
+		_play_loop("Idle", 0.0)
+
+	_rumble = AudioStreamPlayer3D.new()
+	_rumble.stream = AudioDirector.stream_for("seeker_rumble")
+	_rumble.volume_db = -7.0
+	_rumble.unit_size = 7.0
+	_rumble.max_distance = 62.0
+	_rumble.attenuation_model = AudioStreamPlayer3D.ATTENUATION_INVERSE_DISTANCE
+	add_child(_rumble)
+	if _rumble.stream != null:
+		_rumble.play()
+	_pick_wander()
+
+
+func set_active(value: bool) -> void:
+	active = value
+	if _rumble != null:
+		if value and AudioDirector.enabled:
+			_rumble.play()
+		else:
+			_rumble.stop()
+	visible = value
+
+
+## Posição local da casa. `home` é guardada em coordenada verdadeira, então
+## precisa ser convertida depois de cada deslocamento de origem flutuante.
+func home_local() -> Vector3:
+	if world == null:
+		return home
+	return world._to_local(home)
+
+
+func _sleep(home_rendered: Vector3) -> void:
+	_mode = Mode.WANDER
+	velocity = Vector3.ZERO
+	_wander_timer = 0.0
+	_play_loop("Idle")
+	if global_position.distance_squared_to(home_rendered) > 0.04:
+		global_position = home_rendered
+
+
+func _physics_process(delta: float) -> void:
+	if not active or world == null or world.player == null or not is_inside_tree():
+		return
+	if _rumble != null:
+		_rumble.stream_paused = not AudioDirector.enabled
+	_attack_cooldown = maxf(0.0, _attack_cooldown - delta)
+
+	var player: Player = world.player
+	var home_rendered := home_local()
+	var offset := player.global_position - global_position
+	var flat := Vector2(offset.x, offset.z)
+	var distance := flat.length()
+	var vertical := absf(offset.y)
+	# Dorme quando o jogador está longe demais ou em outro bioma. Sem chunks
+	# carregados por perto, a criatura cairia para sempre.
+	if distance > SIM_RANGE or cave_dweller != world.is_player_underground():
+		_sleep(home_rendered)
+		return
+	if world.is_player_underground() and not cave_dweller:
+		_update_mode(false, distance, vertical)
+	elif cave_dweller and not world.is_player_underground():
+		_update_mode(false, distance, vertical)
+	else:
+		var darkness: float = world.day_night.darkness() if world.day_night != null else 0.0
+		var detect := lerpf(19.0, 31.0, darkness)
+		# A criatura é cega: o raio efetivo depende do barulho dos passos.
+		var player_speed := Vector2(player.velocity.x, player.velocity.z).length()
+		if player_speed < 0.4:
+			detect *= 0.55
+		elif player_speed > Player.WALK_SPEED + 0.6:
+			detect *= 1.25
+		_update_mode(distance < detect and vertical < 7.0, distance, vertical)
+
+	var target := player.global_position
+	if _mode == Mode.WANDER:
+		target = _wander_target
+		_wander_timer -= delta
+		# Alvo obsoleto (por exemplo, depois do floating origin): sorteia outro.
+		if Vector2(global_position.x - _wander_target.x,
+				global_position.z - _wander_target.z).length() > home_radius * 3.0:
+			_pick_wander()
+			target = _wander_target
+		if _wander_timer <= 0.0 or flat.length() > home_radius * 2.2:
+			_pick_wander()
+			target = _wander_target
+		if Vector2(global_position.x - home_rendered.x, global_position.z - home_rendered.z).length() > home_radius * 1.7:
+			target = home_rendered
+
+	var desired := Vector3(target.x - global_position.x, 0.0, target.z - global_position.z)
+	if desired.length_squared() < 0.35:
+		desired = Vector3.ZERO
+	else:
+		desired = desired.normalized()
+
+	if _avoid_time > 0.0:
+		_avoid_time -= delta
+		desired = desired.rotated(Vector3.UP, _avoid_side * 1.15)
+	elif desired != Vector3.ZERO and _hazard_ahead(desired):
+		_avoid_side = -_avoid_side
+		_avoid_time = 0.7
+		desired = desired.rotated(Vector3.UP, _avoid_side * 1.2)
+
+	var speed := CHASE_SPEED if _mode == Mode.HUNT else WANDER_SPEED
+	if _mode == Mode.HUNT:
+		speed += 0.9 * world.day_night.darkness()
+	velocity.x = move_toward(velocity.x, desired.x * speed, ACCELERATION * delta)
+	velocity.z = move_toward(velocity.z, desired.z * speed, ACCELERATION * delta)
+	if is_on_floor():
+		velocity.y = -1.0
+	else:
+		velocity.y -= GRAVITY * delta
+	move_and_slide()
+
+	if desired != Vector3.ZERO:
+		rotation.y = lerp_angle(rotation.y, atan2(desired.x, desired.z), delta * 6.0)
+
+	_update_locomotion()
+
+	if _mode == Mode.HUNT:
+		if velocity.length() < 0.55 and desired != Vector3.ZERO:
+			_stuck_time += delta
+		else:
+			_stuck_time = 0.0
+		if _stuck_time > 1.1:
+			_stuck_time = 0.0
+			_avoid_side = -_avoid_side
+			_avoid_time = 0.8
+
+	if _mode == Mode.HUNT and distance < ATTACK_RANGE and vertical < 2.4 \
+			and _attack_cooldown <= 0.0 and player.input_enabled:
+		_attack_cooldown = ATTACK_COOLDOWN
+		_play_once("Attack_Left" if _attack_side else "Attack_Right", 1.15)
+		_attack_side = not _attack_side
+		world.damage_player(ATTACK_DAMAGE, "THE SEEKER")
+		AudioDirector.play("seeker_hit", -5.0, _rng.randf_range(0.92, 1.05))
+		var push := Vector3(offset.x, 0.0, offset.z).normalized()
+		player.velocity += push * 5.5 + Vector3.UP * 2.0
+
+
+func _update_mode(hunting: bool, distance: float, vertical: float) -> void:
+	if hunting and _mode == Mode.WANDER:
+		_mode = Mode.HUNT
+		_play_once("Alert", 1.0)
+		AudioDirector.play("seeker_alert", -13.0, _rng.randf_range(0.92, 1.08))
+	elif not hunting and _mode == Mode.HUNT and (distance > LOSE_RANGE or vertical > 9.0):
+		_mode = Mode.WANDER
+		_pick_wander()
+
+
+func _hazard_ahead(direction: Vector3) -> bool:
+	# `probe` é local (renderizado); as consultas ao mundo usam a coordenada
+	# verdadeira, que não muda com o floating origin.
+	var here := world._to_true(global_position)
+	var probe := here + direction * 2.4
+	if cave_dweller:
+		return false
+	if not world.is_player_underground():
+		var cave_delta := Vector2(probe.x, probe.z) - world.cave_entrance
+		if cave_delta.length() < 11.5:
+			return true
+	var ground: float = world.character_height_at(probe.x, probe.z)
+	if ground < world.water_y() + 0.6:
+		return true
+	# Evita subir em encostas íngremes que o corpo não consegue vencer.
+	return ground - here.y > 1.8
+
+
+func _pick_wander() -> void:
+	_wander_timer = _rng.randf_range(3.5, 7.5)
+	for attempt in 8:
+		var angle := _rng.randf() * TAU
+		var radius := _rng.randf_range(2.0, home_radius)
+		var spot := home + Vector3(cos(angle) * radius, 0.0, sin(angle) * radius)
+		if not cave_dweller:
+			if Vector2(spot.x, spot.z).distance_to(world.cave_entrance) < 10.0:
+				continue
+			spot.y = world.character_height_at(spot.x, spot.z)
+			if spot.y < world.water_y() + 0.6:
+				continue
+		else:
+			spot.y = home.y
+		_wander_target = world._to_local(spot)
+		return
+	_wander_target = home_local()
+
+
+# --- animação -------------------------------------------------------------
+
+## Nome da animação em reprodução. Usado pelo playtest para garantir que o
+## AnimationPlayer importado está realmente dirigindo o modelo.
+func animation_name() -> String:
+	return _anim.current_animation if _anim != null else ""
+
+
+func _play_loop(anim_name: String, blend: float = 0.24) -> void:
+	if _anim == null or _anim_state == anim_name:
+		return
+	if not _anim.has_animation(anim_name):
+		return
+	_anim_state = anim_name
+	_anim.speed_scale = 1.0
+	_anim.play(anim_name, blend)
+
+
+func _play_once(anim_name: String, speed: float = 1.0) -> void:
+	if _anim == null or not _anim.has_animation(anim_name):
+		return
+	_anim_state = anim_name
+	_anim.speed_scale = speed
+	_anim.play(anim_name, 0.08)
+
+
+func _on_animation_finished(_anim_name: String) -> void:
+	if _anim_state.begins_with("Attack") or _anim_state == "Alert" \
+			or _anim_state.begins_with("Death") or _anim_state == "Hit":
+		_anim_state = ""
+		_play_loop("Idle", 0.18)
+
+
+## Escolhe a locomoção pelo estado da IA e ajusta a velocidade da animação.
+## One-shots (ataque/alerta) têm prioridade até terminarem.
+func _update_locomotion() -> void:
+	if _anim == null:
+		return
+	if _anim_state.begins_with("Attack") or _anim_state == "Alert":
+		return
+	var planar := Vector2(velocity.x, velocity.z).length()
+	var moving := planar > 0.25
+	var target := "Idle"
+	if moving:
+		target = "Run" if _mode == Mode.HUNT else "Walk"
+	_play_loop(target)
+	if _anim_state == target:
+		if moving:
+			var base := 5.4 if target == "Run" else 2.0
+			_anim.speed_scale = clampf(planar / base, 0.65, 1.55)
+		else:
+			_anim.speed_scale = 1.0
