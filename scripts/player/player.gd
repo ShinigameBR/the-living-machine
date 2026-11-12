@@ -15,6 +15,8 @@ const GRAVITY := 24.0
 const MOUSE_SENSITIVITY := 0.0023
 const SAFE_FALL_SPEED := 20.0
 const EYE_HEIGHT := 1.62
+const FIRE_COOLDOWN := 0.55
+const WEAPON_BASE := Vector3(0.25, -0.20, -0.55)
 
 var input_enabled := false
 var world: Node = null
@@ -22,13 +24,18 @@ var world: Node = null
 var camera: Camera3D
 var head: Node3D
 var flashlight: SpotLight3D
+var weapon: Node3D
+
+var _muzzle_light: OmniLight3D
+var _fire_cooldown := 0.0
+var _recoil := 0.0
 
 var _pitch := 0.0
 var _bob_time := 0.0
 var _step_accum := 0.0
 var _was_on_floor := true
 var _dying := false
-var _flashlight_on := true
+var _flashlight_on := false
 var _prompt_cooldown := 0.0
 var _last_prompt := ""
 
@@ -61,7 +68,10 @@ func _ready() -> void:
 	flashlight.spot_angle = 35.0
 	flashlight.spot_attenuation = 0.92
 	flashlight.shadow_enabled = false
+	flashlight.visible = _flashlight_on
 	camera.add_child(flashlight)
+
+	_build_weapon()
 
 	floor_snap_length = 0.35
 	floor_max_angle = deg_to_rad(52.0)
@@ -76,7 +86,113 @@ func apply_look(relative: Vector2) -> void:
 	head.rotation.x = _pitch
 
 
+# --- aturdidor -------------------------------------------------------------
+
+## Arma procedural em primeira pessoa. Fica sempre em punho: o retículo da HUD
+## só aparece junto com ela. O modelo é montado por caixas para manter o
+## visual PSX sem depender de assets externos.
+func _build_weapon() -> void:
+	weapon = Node3D.new()
+	weapon.name = "StunGun"
+	weapon.position = WEAPON_BASE
+	camera.add_child(weapon)
+
+	var shell := StandardMaterial3D.new()
+	shell.albedo_color = Color(0.20, 0.22, 0.20)
+	shell.roughness = 0.72
+	shell.metallic = 0.25
+
+	var dark := StandardMaterial3D.new()
+	dark.albedo_color = Color(0.10, 0.11, 0.10)
+	dark.roughness = 0.85
+
+	var glow := StandardMaterial3D.new()
+	glow.albedo_color = Color(0.16, 0.42, 0.38)
+	glow.emission_enabled = true
+	glow.emission = Color(0.35, 0.95, 0.86)
+	glow.emission_energy_multiplier = 1.8
+
+	_weapon_box(Vector3(0.09, 0.10, 0.34), Vector3(0.0, 0.0, -0.10), shell)
+	_weapon_box(Vector3(0.06, 0.15, 0.08), Vector3(0.0, -0.11, 0.03), dark)
+	_weapon_box(Vector3(0.11, 0.05, 0.12), Vector3(0.0, -0.04, 0.06), dark)
+	_weapon_box(Vector3(0.02, 0.03, 0.22), Vector3(0.0, 0.06, -0.16), shell)
+
+	var barrel := MeshInstance3D.new()
+	var cylinder := CylinderMesh.new()
+	cylinder.top_radius = 0.026
+	cylinder.bottom_radius = 0.032
+	cylinder.height = 0.24
+	cylinder.radial_segments = 8
+	barrel.mesh = cylinder
+	barrel.material_override = dark
+	barrel.rotation_degrees = Vector3(90.0, 0.0, 0.0)
+	barrel.position = Vector3(0.0, 0.005, -0.30)
+	barrel.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	weapon.add_child(barrel)
+
+	for i in 2:
+		var coil := MeshInstance3D.new()
+		var torus := TorusMesh.new()
+		torus.inner_radius = 0.038
+		torus.outer_radius = 0.055
+		torus.rings = 8
+		torus.ring_segments = 6
+		coil.mesh = torus
+		coil.material_override = glow
+		coil.rotation_degrees = Vector3(90.0, 0.0, 0.0)
+		coil.position = Vector3(0.0, 0.005, -0.20 - i * 0.07)
+		coil.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		weapon.add_child(coil)
+
+	_muzzle_light = OmniLight3D.new()
+	_muzzle_light.position = Vector3(0.0, 0.01, -0.40)
+	_muzzle_light.light_color = Color(0.45, 0.98, 0.90)
+	_muzzle_light.light_energy = 0.0
+	_muzzle_light.omni_range = 3.2
+	weapon.add_child(_muzzle_light)
+
+
+func _weapon_box(size: Vector3, pos: Vector3, material: Material) -> MeshInstance3D:
+	var mesh := BoxMesh.new()
+	mesh.size = size
+	var instance := MeshInstance3D.new()
+	instance.mesh = mesh
+	instance.material_override = material
+	instance.position = pos
+	instance.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	weapon.add_child(instance)
+	return instance
+
+
+func _fire() -> void:
+	if _fire_cooldown > 0.0 or world == null:
+		return
+	var forward := -camera.global_transform.basis.z
+	var fired := bool(world.fire_stun(camera.global_position, forward))
+	_fire_cooldown = FIRE_COOLDOWN
+	_recoil = 1.0 if fired else 0.4
+	if fired and _muzzle_light != null:
+		_muzzle_light.light_energy = 2.6
+
+
+func _update_weapon(delta: float) -> void:
+	if weapon == null:
+		return
+	_fire_cooldown = maxf(0.0, _fire_cooldown - delta)
+	_recoil = move_toward(_recoil, 0.0, delta * 4.0)
+	if _muzzle_light != null:
+		_muzzle_light.light_energy = move_toward(_muzzle_light.light_energy, 0.0, delta * 20.0)
+	if not input_enabled:
+		weapon.position = weapon.position.lerp(WEAPON_BASE, delta * 8.0)
+		weapon.rotation = weapon.rotation.lerp(Vector3.ZERO, delta * 8.0)
+		return
+	var bob := Vector3(sin(_bob_time) * 0.012, absf(cos(_bob_time)) * 0.010, 0.0)
+	weapon.position = WEAPON_BASE + bob + Vector3(0.0, 0.01 * _recoil, 0.08 * _recoil)
+	weapon.rotation = Vector3(-0.18 * _recoil, 0.02, 0.03)
+
+
 func _physics_process(delta: float) -> void:
+	_update_weapon(delta)
 	if not input_enabled:
 		velocity.x = move_toward(velocity.x, 0.0, ACCELERATION * delta * 2.0)
 		velocity.z = move_toward(velocity.z, 0.0, ACCELERATION * delta * 2.0)
@@ -90,6 +206,9 @@ func _physics_process(delta: float) -> void:
 		flashlight.visible = _flashlight_on
 		flashlight_changed.emit(_flashlight_on)
 		AudioDirector.play("interact", -15.0, 1.45)
+
+	if Input.is_action_just_pressed("fire"):
+		_fire()
 
 	var in_water := _is_in_water()
 	var speed := SPRINT_SPEED if Input.is_action_pressed("sprint") else WALK_SPEED

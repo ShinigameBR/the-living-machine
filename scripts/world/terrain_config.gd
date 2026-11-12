@@ -23,7 +23,7 @@ extends Resource
 @export_group("Chunks")
 @export_range(16, 96) var chunk_cells: int = 48
 @export var cell_size: float = 2.0
-@export_range(1, 3) var load_radius: int = 1
+@export_range(1, 3) var load_radius: int = 2
 
 @export_group("Itens")
 @export_range(0.0, 1.0) var item_threshold: float = 0.66

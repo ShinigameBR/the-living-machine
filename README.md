@@ -2,9 +2,9 @@
 
 Protótipo de exploração em primeira pessoa com mundo procedural e estética PSX, feito em **Godot 4.7.2** (GL Compatibility).
 
-> A máquina ainda respira. Recupere os três núcleos espalhados pelo terreno e pela caverna e reative o núcleo central. Algo cego e faminto patrulha as ruínas.
+> A máquina ainda respira. Recupere os seis núcleos espalhados pelo terreno e pelas três cavernas e reative o núcleo central. Algo cego e faminto patrulha as ruínas — e o aturdidor só compra tempo.
 
-O cenário combina terreno, caverna, água e vegetação gerados por código com props PSX importados (pilares, vigas, caixotes, barris, tubulações, monitores, lâmpadas etc.) e o inimigo **The Rumbling Seeker**. Cinco registros de lore — carta, pixação, estátua, maquete e diário — espalham pistas pela megaestrutura.
+O cenário combina terreno, três cavernas, água e vegetação gerados por código com props PSX importados (pilares, vigas, caixotes, barris, tubulações, monitores, lâmpadas etc.) e o inimigo **The Rumbling Seeker**. Cinco registros de lore — carta, pixação, estátua, maquete e diário — espalham pistas pela megaestrutura.
 
 ---
 
@@ -44,6 +44,7 @@ Binário exportado (quando gerado): `build/windows/TheLivingMachine.exe`.
 | Pular | `Espaço` |
 | Olhar | Mouse |
 | Interagir / coletar | `E` |
+| Aturdir Seeker (gasta 1 célula) | Clique esquerdo |
 | Lanterna | `F` |
 | Inventário | `Tab` |
 | Mapa topográfico | `M` |
@@ -61,12 +62,13 @@ Binário exportado (quando gerado): `build/windows/TheLivingMachine.exe`.
 
 ## Objetivo e estados
 
-- **Início:** terminal de título com objetivo, semente, controles e botões para iniciar. **RETOMAR ÚLTIMO SAVE** reconstrói o mundo a partir do autosave em disco; **CONTINUAR SESSÃO ATUAL** volta ao mundo em memória sem carregar o save; **NOVA EXPEDIÇÃO (SEMENTE)** gera outro mundo.
+- **Início:** terminal de título com objetivo, semente, controles e botões para iniciar. A lanterna começa **desligada**, o aturdidor já está em punho e o jogador carrega 8 células. **RETOMAR ÚLTIMO SAVE** reconstrói o mundo a partir do autosave em disco; **CONTINUAR SESSÃO ATUAL** volta ao mundo em memória sem carregar o save; **NOVA EXPEDIÇÃO (SEMENTE)** gera outro mundo.
 - **Nova expedição com semente digitada:** o botão **NOVA EXPEDIÇÃO (SEMENTE)** abre um diálogo onde o jogador digita de 1 a 99999999, pode sortear uma semente aleatória ou cancelar. A semente escolhida reconstrói terreno, caverna, itens e máquina de forma determinística.
-- **Loop:** explorar → consultar o **mapa `M`** e segurar **`Q`** para ver a seta e a distância do objetivo → coletar **3 núcleos** → voltar à máquina central → interagir.
+- **Loop:** explorar → consultar o **mapa `M`** e segurar **`Q`** para ver a seta e a distância do objetivo → coletar **6 núcleos** (quatro na superfície, dois no fundo de cavernas) → voltar à máquina central → interagir.
 - **Registros de lore:** cinco pontos fixos por semente (carta, pixação, estátua, maquete e diário) ficam longe do eixo principal. `E` abre o painel de leitura; o registro é arquivado no save e pode ser fechado com `E`, `Esc` ou `Tab`.
-- **Vitória:** com 3/3 núcleos, interagir com a máquina dispara a tela final. É possível continuar explorando ou iniciar nova partida.
-- **Inimigo:** dois **The Rumbling Seeker** patrulham a superfície e um terceiro vive na caverna. Eles são cegos, mas ouvem o jogador: detectam mais longe à noite e atacam ao encostar. O status no HUD muda para `ALERTA`/`PERIGO` conforme a proximidade.
+- **Vitória:** com 6/6 núcleos, interagir com a máquina dispara a tela final. É possível continuar explorando ou iniciar nova partida.
+- **Inimigo:** quatro **The Rumbling Seeker** patrulham a superfície e um quinto habita **cada uma das três cavernas** (7 no total). Eles são cegos, mas ouvem o jogador: detectam mais longe à noite e atacam ao encostar. O status no HUD muda para `ALERTA`/`PERIGO` conforme a proximidade.
+- **Aturdidor e munição:** o jogador começa com 8 **células** e um aturdidor em primeira pessoa. O clique esquerdo dispara um feixe de 22 m que **atordoa** o Seeker por 3,4 s, sem matá-lo; cada disparo gasta uma célula. Células também aparecem nos chunks, ao lado da sucata.
 - **Derrota:** vida chega a 0 por queda (> 20 m/s no impacto), pela água tóxica ou pelos ataques do seeker. A tela de morte permite tentar de novo; o inventário e os itens já coletados permanecem, a vida volta a 100.
 - **Ciclo dia/noite:** 9 minutos por ciclo completo; o jogo começa no meio da tarde e a noite revela estrelas, lua, uma megaestrutura em anel e um buraco negro em blocos PSX, visível apenas no fundo da noite. `T` avança 1,5 h para testar a iluminação.
 - **Água:** flutuação com a cabeça fora d'água, movimento reduzido, ondas circulares ao entrar/nadar e dano contínuo por toxicidade.
@@ -84,7 +86,7 @@ O projeto segue a separação pedida na Atividade 3: ruído, chunk, gerenciador 
 | Ruído / curva / faixas (não conhece chunk nem malha) | `scripts/world/noise_field.gd` |
 | Parâmetros expostos (Inspector/Resource) | `scripts/world/terrain_config.gd` |
 | Gera malha, colisão, itens, ruínas, vegetação e aglomerados de props de **um** chunk em coordenada global | `scripts/world/chunk_builder.gd` |
-| Mantém a grade 3×3, cria/descarta chunks e aplica o floating origin no pai | `scripts/world/chunk_manager.gd` |
+| Mantém a grade 5×5, cria/descarta chunks e aplica o floating origin no pai | `scripts/world/chunk_manager.gd` |
 | Catálogo de modelos importados, escala, colisão e instanciação de props | `scripts/world/asset_library.gd` |
 | Vegetação low-poly procedural (árvores, arbustos, samambaias e rochas) | `scripts/world/vegetation_library.gd` |
 | Material da vegetação com vento e vertex snap | `shaders/vegetation.gdshader` |
@@ -94,7 +96,7 @@ O projeto segue a separação pedida na Atividade 3: ruído, chunk, gerenciador 
 | Modelo do inventário (dados + eventos, sem UI) | `scripts/world/inventory.gd` |
 | Orquestração do mundo, caverna, núcleos, máquina e save | `scripts/world/world.gd` |
 | Ciclo dia/noite, sol, lua, luz ambiente e névoa | `scripts/world/day_night.gd` |
-| Jogador em primeira pessoa | `scripts/player/player.gd` |
+| Jogador em primeira pessoa e aturdidor procedural | `scripts/player/player.gd` |
 | Item coletável (chave determinística) | `scripts/player/item_pickup.gd` |
 | Síntese e reprodução de todos os sons (sem assets externos) | `scripts/autoload/audio_director.gd` |
 | HUD de jogo (status compacto, integridade, carga e inventário) | `scripts/ui/hud.gd` |
@@ -123,10 +125,10 @@ A posição “verdadeira” é sempre `posição local + origin_offset`. Chunks
 - Terraços suaves (`terrace_strength = 0.35`, degrau 0.032) criam patamares de concreto nas elevações altas.
 - Todos os parâmetros ficam em `TerrainConfig`; mudar a semente ou qualquer campo muda o terreno, manter tudo gera exatamente o mesmo.
 
-### 2. Chunks 3×3 com coordenada global e sem costura
+### 2. Chunks 5×5 com coordenada global e sem costura
 
 - Chunk de **96 m** = **48 células** de **2 m** (49×49 vértices).
-- Sempre **9 chunks** ao redor do jogador (`load_radius = 1`), um construído por frame; no spawn e no load o aquecimento é síncrono para não nascer no vazio.
+- Sempre **25 chunks** ao redor do jogador (`load_radius = 2`), um construído por frame; no spawn e no load o aquecimento é síncrono para não nascer no vazio. O raio maior cobre 240 m de terreno em cada direção e evita ver o mundo sendo gerado no horizonte.
 - Cada chunk é uma `ArrayMesh` própria + `ConcavePolygonShape3D` com colisão.
 - Os vértices são amostrados em `chunk_origem + i * 2 m`, **nunca** em coordenada local. Como os chunks vizinhos compartilham a mesma amostra na borda, não existe degrau nem emenda. O selftest compara as alturas da borda oeste/leste (47 valores únicos) e falha se divergirem.
 - Chunks que saem da grade são descartados; ao voltar, são reconstruídos com a mesma semente. Itens não coletados voltam; coletados não.
@@ -139,29 +141,29 @@ A posição “verdadeira” é sempre `posição local + origin_offset`. Chunks
 - A grade de chunks continua sendo calculada com a coordenada global verdadeira depois do deslocamento. O save grava a posição verdadeira; ao carregar, o offset volta a zero e o mundo é reconstruído nessa posição.
 - Teste automatizado: teleporta para 1500 m, verifica que o offset deslocou 1504 m e que a posição verdadeira continuou em 1500 m.
 
-### 4. Caverna por autômato celular
+### 4. Cavernas por autômato celular
 
-- Grade **46×38** células de **2 m** (92×76 m), paredes iniciais ~44%.
-- **5 iterações** da vizinhança de **Moore**: > 4 paredes vira parede, < 4 vira vazio, = 4 permanece.
-- **Flood fill** mantém apenas a maior região vazia (mínimo de 120 células); as demais são preenchidas.
-- Entrada no centro da grade: quadrado 5×5 escavado + **corredor garantido** até a célula mais próxima da região principal. O poço tem 11,8 m de lado, paredes de concreto, escada de serviço visual e uma plataforma/elevador no fundo que devolve o jogador à superfície.
-- Teto de 8 m; o piso fica 10 m abaixo da borda da clareira. A clareira do terreno é achatada localmente para o poço encaixar.
-- O autômato tenta até 6 sementes derivadas; todas as células vazias são alcançáveis (verificado no selftest).
+- Três cavernas por mundo, com entradas em raios crescentes (64–118 m, 210–310 m e 360–500 m da máquina).
+- Cada uma usa grade **46×38** células de **2 m** (92×76 m), paredes iniciais ~44%, **5 iterações** da vizinhança de **Moore** (> 4 paredes vira parede, < 4 vira vazio, = 4 permanece) e **flood fill** mantendo apenas a maior região vazia (mínimo de 120 células).
+- Entrada no centro da grade: quadrado 5×5 escavado + **corredor garantido** até a célula mais próxima da região principal. Cada poço tem 11,8 m de lado, paredes de concreto, escada de serviço visual e uma plataforma/elevador própria no fundo, que devolve o jogador àquela entrada.
+- Teto de 8 m; o piso fica 10 m abaixo da borda da clareira. Cada clareira é achatada localmente em `NoiseField.flatten_areas` e o `ChunkBuilder` escava o poço com `holes[]`.
+- O autômato tenta até 6 sementes derivadas por caverna; todas as células vazias são alcançáveis (verificado no selftest).
 
 ### 5. Itens por mapa de densidade, com chave e persistência
 
 - Ruído **independente** do terreno (`Simplex Smooth`, semente `seed + 7919`, escala 0.028, 2 oitavas).
 - Amostragem de 6×6 pontos por chunk; o item nasce quando a densidade passa de **0.66**, a faixa é caminhável (areia/campo/rocha), a inclinação é baixa e o item está acima da água. No máximo 2 itens por chunk.
+- **Dois tipos:** ~66% dos itens são **sucata** (cura 2 de integridade) e ~34% são **células** (munição do aturdidor, 1–2 por coleta). A moeda inicial é 8 células.
 - **Chave determinística:** `"%d:%d:%d:%d" % [semente, chunk_x, chunk_z, índice_da_amostra]`. O índice avança mesmo para itens já coletados, então as chaves dos demais nunca mudam.
 - Ao coletar, a chave entra em `WorldState.collected` e o item vai para o inventário. Ao reconstruir o chunk, itens com chave coletada não são instanciados.
-- Núcleos usam chaves próprias (`core:semente:índice`) e são únicos (1 por slot).
+- Núcleos usam chaves próprias (`core:semente:índice`), são únicos (1 por slot) e não nascem pelo mapa de densidade.
 
 ### 6. Inventário separado da UI
 
-- `Inventory` tem 12 slots, pilha de 99 para sucata e 1 para núcleo.
+- `Inventory` tem 12 slots, pilha de 99 para sucata e células, e 1 para núcleo.
 - Toda alteração emite `changed`; `WorldState` reemite `inventory_changed`; a HUD só redesenha quando recebe o evento — não varre objetos por frame.
 - Adicionar além da capacidade retorna a quantidade que sobrou. A coleta falha com aviso e **o item permanece no chão**.
-- Sucata cura 2 de integridade ao ser coletada.
+- Sucata cura 2 de integridade ao ser coletada. Células alimentam o aturdidor (1 por disparo).
 
 ### 7. Save/load JSON
 
@@ -213,12 +215,12 @@ Arquivo: `user://the_living_machine_save.json` (`%APPDATA%\Godot\app_userdata\Th
 
 - Os feixes verticais foram removidos: quebravam a leitura da megaestrutura e pareciam marcadores de jogo, não parte do mundo.
 - A bússola superior e o radar do canto inferior direito também saíram. Durante o jogo a tela fica limpa e o HUD se resume a um painel mínimo no canto superior esquerdo.
-- No centro, uma **mira de quatro cantoneiras** aparece apenas quando há uma interação sob a mira ou enquanto `Q` está pressionado. Sem arma em punho, não existe retículo permanente: ao mirar algo interativo, as cantoneiras se abrem e mudam para âmbar.
+- No centro, um **retículo de quatro cantoneiras** fica visível durante o jogo, coerente com o aturdidor sempre em punho. Ao mirar algo interativo, as cantoneiras se abrem e mudam para âmbar.
 - **Segurar `Q`** mostra temporariamente uma **bússola ao redor da mira**: anel graduado, seta para o objetivo mais próximo e uma pílula central com nome e distância. Soltar a tecla esconde tudo.
 - O **mapa `M`** continua disponível: miniatura topográfica do terreno, grade de 50 m, escala, lista de alvos, posição do jogador, coordenadas verdadeiras e estado (superfície/subterrâneo, hora).
-- Cada tipo de alvo tem uma forma própria: losango para núcleos, triângulo para a caverna, quadrado para a máquina.
-- O mapa é norte-para-cima, usa a posição verdadeira (não a renderizada) e continua correto depois do floating origin.
-- A HUD prioriza a máquina somente quando os 3 núcleos já foram coletados.
+- Cada tipo de alvo tem uma forma própria: losango para núcleos, triângulo para as cavernas, quadrado para a máquina.
+- O mapa é norte-para-cima, usa a posição verdadeira (não a renderizada), acompanha o jogador em passos de 32 m e amplia o alcance em faixas de 300 a 1000 m para continuar mostrando os seis núcleos e as três cavernas.
+- A HUD prioriza a máquina somente quando os 6 núcleos já foram coletados.
 
 ### 12. Telas e menus
 
@@ -228,7 +230,7 @@ Arquivo: `user://the_living_machine_save.json` (`%APPDATA%\Godot\app_userdata\Th
 - **Diálogo de semente:** campo `LineEdit` com filtro numérico (1–99999999), botão de semente aleatória, validação com mensagem de erro, `Enter` confirma e `Esc`/botão cancela.
 - Navegação por mouse ou teclado (`Tab`/setas + `Enter`); os botões têm estados normal, hover, foco e pressionado, com sons de foco e seleção. O `SubViewportContainer` usa `MOUSE_FILTER_PASS`, então cliques e movimento chegam à interface e à câmera sem conflito.
 - Os menus são desenhados na resolução interna fixa de 426×240 junto com o resto do jogo, mantendo o look PSX. `F11` ou o botão **TELA CHEIA** alternam o modo de janela; a composição não muda porque a base lógica continua 426×240 e o upscale usa letterbox 16:9.
-- A **HUD de jogo é mínima**: painel de 96×42 no canto superior esquerdo com `STATUS`, `INTEGRIDADE` (barra de 84 px) e `CARGA`; inventário de 280×132 sob demanda e mira apenas contextual (interação ou `Q`). Nada de bússola, radar, relógio ou dicas de tecla durante a exploração.
+- A **HUD de jogo é mínima**: painel de 96×42 no canto superior esquerdo com `STATUS`, `INTEGRIDADE` (barra de 84 px) e `CÉLULAS`; inventário de 280×132 sob demanda e retículo de quatro cantoneiras sempre visível em jogo, ampliado durante interação ou `Q`. Nada de bússola, radar, relógio ou dicas de tecla durante a exploração.
 - O ícone do projeto (`icon.svg`, e `icon.ico` no executável) é **pixel art 32×32** autoral, ampliada em blocos nítidos: um núcleo âmbar num anel de concreto quebrado, com uma fenda ciano e sinais de vegetação — a mesma ideia do jogo numa silhueta que continua legível em tamanhos pequenos. `tools/build_icon.py` gera as duas versões a partir da mesma grade.
 - O nome e a matrícula do integrante aparecem apenas no README/GDD, não dentro do jogo.
 
@@ -247,11 +249,19 @@ Arquivo: `user://the_living_machine_save.json` (`%APPDATA%\Godot\app_userdata\Th
 - **Animação:** o GLB traz um `AnimationPlayer` com oito clipes in-place — `Idle`, `Walk`, `Run`, `Alert`, `Attack_Left`, `Attack_Right`, `Death` e `Hit`. A IA escolhe o loop de locomoção, ajusta `speed_scale` conforme a velocidade real, dispara `Alert` ao detectar e alterna os ataques esquerdo/direito; o playtest confirma que o `AnimationPlayer` importado está dirigindo o modelo.
 - **Detecção:** até 19 m de dia e 31 m à noite andando (a escuridão favorece a criatura). Parado, o alcance cai para 55%; correndo, sobe para 125%. Ao detectar, emite o alarido e passa a caçar a ~6,3–7,2 m/s, mais rápido que o passo e um pouco abaixo do sprint.
 - **Ataque:** 16 de dano por toque, com recarga de 1,35 s; empurra o jogador e dispara o flash vermelho da HUD.
-- **Limites:** não entra na água, evita o poço da caverna e fica restrito ao seu bioma (superfície ou subterrâneo). A HUD só considera perigo do seeker do mesmo bioma. Fora de 90 m do jogador (ou no bioma errado) ele dorme ancorado em casa, evitando cair em chunks descarregados.
-- **Distribuição determinística:** 2 seekers de superfície a 60–140 m da máquina e 1 morador da caverna a ~1/3 do caminho a partir da entrada. Eles não entram no save; ao carregar, são recriados pela semente.
+- **Limites:** não entra na água, evita as bocas das cavernas e fica restrito à sua camada. Cada criatura de caverna só acorda quando o jogador está **naquela** caverna; a HUD só considera perigo do seeker da mesma camada. Fora de 90 m do jogador (ou em outra camada) ele dorme ancorado em casa, evitando cair em chunks descarregados.
+- **Distribuição determinística:** 4 seekers de superfície a 58–170 m da máquina (com 45 m mínimos entre eles) e 1 morador em cada uma das 3 cavernas, no meio do labirinto. Eles não entram no save; ao carregar, são recriados pela semente.
 - **Desempenho e testes:** a IA pode ser suspensa por `set_seekers_active(false)`; o playtest desliga os seekers para validar o fluxo de coleta sem combate.
 
-### 15. Assets importados e créditos
+### 15. Aturdidor e células
+
+- O aturdidor é montado por código no camera (`player.gd`), com caixas, cano, bobinas emissivas e uma luz de disparo — sem assets externos. Ele fica sempre em punho, o que justifica o retículo permanente.
+- **Hitscan de 22 m** a partir da câmera. Se acertar um Seeker, `Seeker.stun(3.4)` zera a velocidade, cancela a caça e mantém a criatura viva; o `AnimationPlayer` toca `Hit` e depois volta ao `Idle`.
+- **Munição:** cada disparo consome 1 célula do inventário. Sem célula, o disparo falha com som de negação. O jogador começa com 8; células extras nascem nos chunks como itens.
+- O consumo e a validação ficam em `GameWorld.fire_stun`, não no jogador, então o teste automatizado exercita o mesmo caminho do jogo.
+- O aturdidor **não mata** e não dá recompensa: ele serve para atravessar uma rota ou ganhar distância, mantendo o seeker como ameaça de posicionamento.
+
+### 16. Assets importados e créditos
 
 Modelos e texturas usados no protótipo (todos com filtro *nearest*):
 
@@ -267,14 +277,14 @@ Modelos e texturas usados no protótipo (todos com filtro *nearest*):
 - O código, o terreno, a caverna, os shaders, a HUD e todo o áudio são autorais e gerados no projeto.
 - O pacote `artifacts/` (424 MB) contém os downloads originais e **não** é incluído no build exportado.
 
-### 16. Vegetação procedural
+### 17. Vegetação procedural
 
 - `VegetationLibrary` monta seis silhuetas low-poly por código: duas árvores, arbusto, samambaia, pedra pequena e pedra grande. As malhas usam faces planas, cores por vértice e nenhuma textura.
 - O material `vegetation.gdshader` aplica balanço de vento por altura (a cor alpha de cada vértice funciona como máscara), vertex snap PSX e leitura de cor por vértice.
-- A vegetação nasce em grupos determinísticos por chunk, com proteção de 9 m em volta dos registros de lore, 18 m da máquina e além da boca do poço, e fora da água e de encostas íngremes. A base é amostrada na pegada inteira e inclinada conforme a normal. O playtest confirma 268 instâncias nos 9 chunks, com as seis silhuetas e nenhuma flutuando.
+- A vegetação nasce em grupos determinísticos por chunk, com proteção de 9 m em volta dos registros de lore, 18 m da máquina e além das bocas dos poços, e fora da água e de encostas íngremes. A base é amostrada na pegada inteira e inclinada conforme a normal. O playtest confirma 740 instâncias nos 25 chunks, com as seis silhuetas e nenhuma flutuando.
 - Árvores e pedras grandes têm colisão vertical; arbustos, samambaias e pedras pequenas são atravessáveis para não travar a caminhada.
 
-### 17. Registros de lore
+### 18. Registros de lore
 
 - Cinco registros fixos por semente — carta, pixação, estátua, maquete e diário — são posicionados entre 52 e 118 m da máquina, em terra firme, longe dos núcleos, da caverna e uns dos outros.
 - Cada registro tem um prop físico próprio (livro sobre caixote, parede pixada, estátua sem rosto, maquete da máquina com três esferas e diário de campo) e um marcador de interação.
@@ -289,12 +299,12 @@ Modelos e texturas usados no protótipo (todos com filtro *nearest*):
 # Sistemas procedurais: ruído, costura, itens, caverna, inventário, save
 godot --headless --path . -- --selftest
 
-# Fluxo jogável completo: spawn, 3 núcleos, vitória, save/load, floating
-# origin, elevador e respawn após o deslocamento de origem
+# Fluxo jogável completo: spawn, 6 núcleos, vitória, save/load, floating
+# origin, aturdidor, elevador e respawn após o deslocamento de origem
 godot --headless --path . -- --playtest
 ```
 
-Resultado atual: **SELFTEST: OK (0 falhas)** e **PLAYTEST: OK (0 falhas)**. O playtest também confere 268 instâncias de vegetação com as seis silhuetas, os 5 registros de lore, as 8 animações do seeker e os 3 pedestais sob os encaixes da máquina.
+Resultado atual: **SELFTEST: OK (0 falhas)** e **PLAYTEST: OK (0 falhas)**. O playtest também confere 740 instâncias de vegetação nos 25 chunks com as seis silhuetas, os 5 registros de lore, as 8 animações do seeker, 7 seekers (4 de superfície + 1 por caverna), 3 cavernas, 6 pedestais sob os encaixes da máquina e o ciclo de aturdir/gastar célula.
 
 Screenshots (gerados com o jogo em execução):
 
@@ -331,9 +341,10 @@ Arquivos em `screenshots/`.
 | Item coletado e chunk recriado | A chave está em `collected`; o item não é instanciado. |
 | Floating origin durante salto/queda | Só o nó pai e a posição local mudam; `velocity` do `CharacterBody3D` é preservada. |
 | Save com semente diferente | `load_game` descarta o mundo atual e reconstrói com a semente do arquivo. |
-| Caverna sem entrada/saída | Corredor garantido + elevador; flood fill mantém a maior região; novas tentativas de semente. |
+| Caverna sem entrada/saída | Corredor garantido + elevador em cada uma das 3 cavernas; flood fill mantém a maior região; novas tentativas de semente. |
 | Inventário cheio | Coleta falha com mensagem e o item permanece no chão. |
-| Mapa impossível | Busca de núcleos tenta 64 posições por núcleo e usa posição de emergência documentada; a caverna tenta 6 sementes. |
+| Munição esgotada | `fire_stun` recusa o disparo sem célula e toca som de negação; o aturdidor não trava o jogo. |
+| Mapa impossível | Busca de núcleos tenta 90 posições por núcleo e usa posição de emergência documentada; cada caverna tenta 6 sementes. |
 
 ---
 
@@ -375,7 +386,6 @@ python tools/build_icon.py
 ## Limitações conhecidas / próximos passos
 
 - O áudio é todo sintetizado em runtime; não há trilha musical nem mixagem por categoria (apenas volume por efeito e liga/desliga geral).
-- Uma única caverna por mundo.
 - As ruínas combinam blocos de concreto procedurais com props importados; não há interiores navegáveis.
 - O `AnimationPlayer` do seeker cobre locomoção, alerta e ataques, mas não há eventos de dano sincronizados aos clipes: o ataque aplica dano no início do one-shot.
 - O painel de lore arquiva a leitura no save, mas não existe um diário navegável para reler os textos depois.
@@ -390,10 +400,10 @@ python tools/build_icon.py
 
 | GDD | Implementado | Motivo |
 |---|---|---|
-| Escopo mínimo com 3 núcleos, máquina e caverna | Entregue | — |
-| Escopo desejável com áudio, clima e inimigos | Áudio procedural e inimigo (The Rumbling Seeker) implementados; clima não | O seeker foi integrado como ameaça principal; clima fica como próximo passo |
-| Múltiplas cavernas | Uma caverna por mundo | Garante o objetivo e reduz tempo de geração |
+| Escopo mínimo com 3 núcleos, máquina e caverna | Entregue e ampliado: 6 núcleos, 3 cavernas e aturdidor com munição | — |
+| Escopo desejável com áudio, clima e inimigos | Áudio procedural e 7 seekers implementados; clima não | O seeker foi integrado como ameaça principal; clima fica como próximo passo |
+| Múltiplas cavernas | Três cavernas por mundo, com elevador e criatura próprios | Amplia o raio de exploração e usa o mesmo gerador com sementes distintas |
 | Texturas procedurais em todos os materiais | Terreno, água, céu e efeitos procedurais; props usam texturas PSX importadas | Mantém identidade PSX e aproveita os pacotes escolhidos |
 | Tela de seleção de semente | Diálogo digitável no terminal, com semente aleatória e validação | Substitui a dependência de `--seed` para o jogador final |
 | Inimigos simples de perseguição | Seeker cego com patrulha, detecção maior à noite, ataque e áudio 3D | Entrega a fantasia de criatura que caça por som, sem pathfinding complexo |
-| HUD com bússola e radar permanentes | HUD mínima (status/integridade/carga), objetivo sob `Q` e telemetria na pausa | Preserva a leitura do mundo e concentra informação secundária no menu `Esc` |
+| HUD com bússola e radar permanentes | HUD mínima (status/integridade/células), objetivo sob `Q` e telemetria na pausa | Preserva a leitura do mundo e concentra informação secundária no menu `Esc` |

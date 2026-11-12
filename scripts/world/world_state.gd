@@ -7,7 +7,7 @@ signal inventory_changed
 signal cores_changed(collected: int, total: int)
 
 const SAVE_VERSION := 1
-const TOTAL_CORES := 3
+const TOTAL_CORES := 6
 
 var world_seed: int = 0
 var collected: Dictionary = {}

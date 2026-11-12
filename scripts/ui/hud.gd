@@ -136,7 +136,7 @@ func _build_status() -> void:
 	_health_fill.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	panel.add_child(_health_fill)
 
-	_scrap_label = _pos_label("CARGA 0", 6, 6, 29, TEXT)
+	_scrap_label = _pos_label("CÉLULAS 0", 6, 6, 29, TEXT)
 	panel.add_child(_scrap_label)
 	_scrap_label.size = Vector2(50, 9)
 
@@ -243,7 +243,7 @@ func _build_inventory() -> void:
 	slots.size = Vector2(64, 8)
 	frame.add_child(slots)
 
-	frame.add_child(_pos_label("SUCATA REPARA A INTEGRIDADE  ·  NÚCLEO ABRE A MÁQUINA", 5, 10, 19, DIM))
+	frame.add_child(_pos_label("CÉLULA ALIMENTA O ATURDIDOR  ·  SUCATA REPARA  ·  NÚCLEO ABRE A MÁQUINA", 5, 10, 19, DIM))
 
 	var divider := ColorRect.new()
 	divider.color = Color(0.40, 0.46, 0.38, 0.5)
@@ -527,7 +527,7 @@ func is_map_open() -> bool:
 
 func _on_inventory_changed() -> void:
 	if _scrap_label != null and state != null:
-		_scrap_label.text = "CARGA %d" % state.inventory.count("sucata")
+		_scrap_label.text = "CÉLULAS %d" % state.inventory.count("celula")
 	if _inventory_open:
 		_refresh_inventory()
 
@@ -538,9 +538,11 @@ func _refresh_inventory() -> void:
 	for child in _inventory_grid.get_children():
 		_inventory_grid.remove_child(child)
 		child.queue_free()
+	var cells := state.inventory.count("celula")
 	var scrap := state.inventory.count("sucata")
 	var cores := state.inventory.count("nucleo")
-	_inventory_summary.text = "CARGA ÚTIL  ·  SUCATA %d  ·  NÚCLEOS %d/3" % [scrap, cores]
+	_inventory_summary.text = "CÉLULAS %d  ·  SUCATA %d  ·  NÚCLEOS %d/%d" % [
+		cells, scrap, cores, WorldState.TOTAL_CORES]
 	for index in state.inventory.slots.size():
 		var slot = state.inventory.slots[index]
 		_inventory_grid.add_child(_make_slot(index, slot))
@@ -569,7 +571,11 @@ func _make_slot(index: int, slot) -> Panel:
 		return panel
 
 	var item_id := str(slot["id"])
-	var item_name := "SUCATA" if item_id == "sucata" else "NÚCLEO"
+	var item_name := "SUCATA"
+	if item_id == "nucleo":
+		item_name = "NÚCLEO"
+	elif item_id == "celula":
+		item_name = "CÉLULA"
 	var item_label := _pos_label(item_name, 6, 3, 9, TEXT)
 	panel.add_child(item_label)
 	var count := _pos_label("x%d" % int(slot["count"]), 6, 40, 9, DIM)
@@ -626,10 +632,10 @@ func show_title(seed_value: int, has_save: bool, fullscreen_on: bool = false) ->
 		"title_a": "THE LIVING",
 		"title_b": "MACHINE",
 		"subtitle": "EXPLORAÇÃO PROCEDURAL · MEGAESTRUTURA VIVA",
-		"quote": "Ela ainda respira sob o concreto. Três núcleos foram arrancados do coração da máquina. Um caiu na escuridão.",
-		"objective": "RECUPERE OS 3 NÚCLEOS E REATIVE A MÁQUINA.",
+		"quote": "Ela ainda respira sob o concreto. Seis núcleos foram arrancados do coração da máquina. Dois caíram na escuridão.",
+		"objective": "RECUPERE OS 6 NÚCLEOS E REATIVE A MÁQUINA.",
 		"buttons": buttons,
-		"footer": "WASD MOVER · SHIFT CORRER · E INTERAGIR · F LUZ · TAB CARGA · M MAPA · Q OBJETIVO · ESC PAUSA",
+		"footer": "WASD MOVER · SHIFT CORRER · E INTERAGIR · F LUZ · CLIQUE ATURDIR · TAB CARGA · M MAPA · Q OBJETIVO · ESC PAUSA",
 		"seed": seed_value,
 		"accent": ACCENT,
 	})

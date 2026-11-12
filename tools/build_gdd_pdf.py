@@ -71,8 +71,8 @@ MARGIN_TOP = 1.8 * cm
 MARGIN_BOTTOM = 1.8 * cm
 CONTENT_WIDTH = A4[0] - 2 * MARGIN_X
 
-BODY_SIZE = 9.2
-BODY_LEADING = 12.2
+BODY_SIZE = 9.0
+BODY_LEADING = 11.8
 
 
 def inline(text: str) -> str:
@@ -164,7 +164,7 @@ def build_styles() -> dict[str, ParagraphStyle]:
         fontSize=BODY_SIZE,
         leading=BODY_LEADING,
         alignment=TA_LEFT,
-        spaceAfter=3.2,
+        spaceAfter=2.8,
         textColor=colors.HexColor("#1b1b1b"),
     )
     bullet = ParagraphStyle(
@@ -172,13 +172,13 @@ def build_styles() -> dict[str, ParagraphStyle]:
         parent=body,
         leftIndent=12,
         bulletIndent=2,
-        spaceAfter=1.6,
+        spaceAfter=1.3,
     )
     cell = ParagraphStyle(
         "Cell",
         parent=body,
         fontSize=7.9,
-        leading=9.6,
+        leading=9.4,
         spaceAfter=0,
     )
     cell_head = ParagraphStyle("CellHead", parent=cell, fontName=SANS_BOLD)
@@ -211,8 +211,8 @@ def build_styles() -> dict[str, ParagraphStyle]:
             fontSize=12.6,
             leading=15,
             textColor=colors.HexColor("#2c3a33"),
-            spaceBefore=7,
-            spaceAfter=3,
+            spaceBefore=6,
+            spaceAfter=2.6,
         ),
         "h3": ParagraphStyle(
             "H3",
@@ -221,8 +221,8 @@ def build_styles() -> dict[str, ParagraphStyle]:
             fontSize=10.4,
             leading=12.6,
             textColor=colors.HexColor("#3d4a43"),
-            spaceBefore=5,
-            spaceAfter=2,
+            spaceBefore=4,
+            spaceAfter=1.6,
         ),
     }
 
@@ -255,8 +255,8 @@ def make_table(rows: list[list[str]], styles: dict) -> Table | None:
                 ("VALIGN", (0, 0), (-1, -1), "TOP"),
                 ("LEFTPADDING", (0, 0), (-1, -1), 3.5),
                 ("RIGHTPADDING", (0, 0), (-1, -1), 3.5),
-                ("TOPPADDING", (0, 0), (-1, -1), 2.6),
-                ("BOTTOMPADDING", (0, 0), (-1, -1), 2.6),
+                ("TOPPADDING", (0, 0), (-1, -1), 2.2),
+                ("BOTTOMPADDING", (0, 0), (-1, -1), 2.2),
                 ("ROWBACKGROUNDS", (0, 1), (-1, -1), [colors.white, colors.HexColor("#f6f7f5")]),
             ]
         )

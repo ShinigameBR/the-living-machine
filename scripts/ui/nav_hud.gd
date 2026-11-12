@@ -14,6 +14,8 @@ const BG := Color(0.018, 0.026, 0.022, 0.86)
 const GRID := Color(0.32, 0.38, 0.31, 0.30)
 
 const MAP_TEX_RES := 108
+const MAP_SNAP := 32.0
+const MAP_SPANS: Array[float] = [300.0, 450.0, 650.0, 850.0, 1000.0]
 const RETICLE := Color(0.88, 0.88, 0.80)
 const RETICLE_DARK := Color(0.008, 0.012, 0.009, 0.78)
 
@@ -85,7 +87,8 @@ func _draw() -> void:
 ## a leitura de objetivo com Q. Sem arma em punho, um retículo permanente
 ## sugere uma ação que não existe.
 func reticle_visible() -> bool:
-	return _focus or _objective_peek
+	var playing := world != null and world.player != null and world.player.input_enabled
+	return playing or _focus or _objective_peek
 
 
 # --- mira central ----------------------------------------------------------
@@ -201,15 +204,12 @@ func _draw_map() -> void:
 	var panel_rect := Rect2(map_rect.end.x + 8.0, content_top,
 		size.x - map_rect.end.x - 18.0, content_bottom - content_top)
 
-	# Escala: mapa cobre a distância dos objetivos + margem.
-	var span := 240.0
-	for target in _targets:
-		var p: Vector3 = target["position"]
-		span = maxf(span, Vector2(p.x - world.machine_pos.x, p.z - world.machine_pos.z).length() + 60.0)
-	span = minf(span, 640.0)
+	# Escala: o mapa acompanha o jogador (snap de 32 m para não regenerar a
+	# textura a cada passo) e cresce em faixas até cobrir os objetivos.
+	var origin := map_origin_for(_player_true)
+	var span := map_span_for(origin)
 	var center := map_rect.position + map_rect.size * 0.5
 	var scale := (map_size * 0.5 - 4.0) / span
-	var origin := Vector2(world.machine_pos.x, world.machine_pos.z)
 
 	_ensure_map_texture(origin, span)
 	draw_rect(map_rect, Color(0.03, 0.045, 0.036, 0.92), true)
@@ -338,6 +338,24 @@ func _draw_map() -> void:
 	var right_w := font.get_string_size(right, HORIZONTAL_ALIGNMENT_LEFT, -1, 7).x
 	draw_string(font, Vector2(size.x - margin - right_w, status_y), right,
 		HORIZONTAL_ALIGNMENT_LEFT, -1, 7, CYAN if world.is_player_underground() else DIM)
+
+
+## Origem do mapa: acompanha o jogador, arredondada em passos de 32 m para a
+## textura de elevação não ser regerada a cada frame.
+func map_origin_for(true_pos: Vector3, snap: float = MAP_SNAP) -> Vector2:
+	return Vector2(roundf(true_pos.x / snap) * snap, roundf(true_pos.z / snap) * snap)
+
+
+## Faixa de escala que ainda contém todos os alvos ao redor da origem.
+func map_span_for(origin: Vector2) -> float:
+	var needed := 300.0
+	for target in _targets:
+		var p: Vector3 = target["position"]
+		needed = maxf(needed, Vector2(p.x - origin.x, p.z - origin.y).length() + 70.0)
+	for candidate in MAP_SPANS:
+		if candidate >= needed:
+			return candidate
+	return MAP_SPANS[MAP_SPANS.size() - 1]
 
 
 func _ensure_map_texture(map_center: Vector2, span: float) -> void:

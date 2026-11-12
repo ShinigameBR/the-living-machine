@@ -204,6 +204,14 @@ func _build_stream(id: String) -> AudioStreamWAV:
 			return _wav(_mix(
 				_tone(0.36, 132.0, 52.0, 0.32, 2, 0.004, 0.24),
 				_noise(0.28, 0.19, 6.0, 0.12, 197)))
+		"stun_shot":
+			return _wav(_mix(
+				_tone(0.16, 960.0, 170.0, 0.16, 2, 0.002, 0.10),
+				_noise(0.10, 0.10, 9.0, 0.20, 211)))
+		"stun_hit":
+			return _wav(_mix(
+				_tone(0.32, 150.0, 44.0, 0.24, 2, 0.004, 0.18),
+				_noise(0.18, 0.24, 7.0, 0.12, 223)))
 	return null
 
 

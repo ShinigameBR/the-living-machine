@@ -21,10 +21,13 @@ const SIM_RANGE := 90.0
 var world: GameWorld
 var home := Vector3.ZERO
 var home_radius := 13.0
+## -1 = superfície; 0..N-1 = índice da caverna onde a criatura vive.
+var cave_index := -1
 var cave_dweller := false
 var active := true
 
 var _mode := Mode.WANDER
+var _stun_left := 0.0
 var _wander_target := Vector3.ZERO
 var _wander_timer := 0.0
 var _attack_cooldown := 0.0
@@ -82,6 +85,38 @@ func set_active(value: bool) -> void:
 	visible = value
 
 
+## Atordoado pelo disparo: para de caçar e não ataca por alguns segundos.
+## A criatura nunca morre — o aturdidor só compra tempo.
+func stun(seconds: float) -> void:
+	if seconds <= 0.0:
+		return
+	var already := _stun_left > 0.0
+	_stun_left = maxf(_stun_left, seconds)
+	if already:
+		return
+	_mode = Mode.WANDER
+	_attack_cooldown = maxf(_attack_cooldown, seconds)
+	velocity = Vector3.ZERO
+	_play_once("Hit", 1.0)
+
+
+func is_stunned() -> bool:
+	return _stun_left > 0.0
+
+
+func _apply_stunned(delta: float) -> void:
+	_mode = Mode.WANDER
+	velocity.x = move_toward(velocity.x, 0.0, ACCELERATION * 3.0 * delta)
+	velocity.z = move_toward(velocity.z, 0.0, ACCELERATION * 3.0 * delta)
+	if is_on_floor():
+		velocity.y = -1.0
+	else:
+		velocity.y -= GRAVITY * delta
+	move_and_slide()
+	if _stun_left > 0.0:
+		_play_loop("Idle")
+
+
 ## Posição local da casa. `home` é guardada em coordenada verdadeira, então
 ## precisa ser convertida depois de cada deslocamento de origem flutuante.
 func home_local() -> Vector3:
@@ -105,6 +140,7 @@ func _physics_process(delta: float) -> void:
 	if _rumble != null:
 		_rumble.stream_paused = not AudioDirector.enabled
 	_attack_cooldown = maxf(0.0, _attack_cooldown - delta)
+	_stun_left = maxf(0.0, _stun_left - delta)
 
 	var player: Player = world.player
 	var home_rendered := home_local()
@@ -112,25 +148,26 @@ func _physics_process(delta: float) -> void:
 	var flat := Vector2(offset.x, offset.z)
 	var distance := flat.length()
 	var vertical := absf(offset.y)
-	# Dorme quando o jogador está longe demais ou em outro bioma. Sem chunks
-	# carregados por perto, a criatura cairia para sempre.
-	if distance > SIM_RANGE or cave_dweller != world.is_player_underground():
+	# Dorme quando o jogador está longe demais ou em outra camada. Sem chunks
+	# carregados por perto, a criatura cairia para sempre; e cada caverna tem
+	# sua própria criatura, que não deve caçar através da rocha.
+	if distance > SIM_RANGE or world.player_cave_index() != cave_index:
 		_sleep(home_rendered)
+		_stun_left = 0.0
 		return
-	if world.is_player_underground() and not cave_dweller:
-		_update_mode(false, distance, vertical)
-	elif cave_dweller and not world.is_player_underground():
-		_update_mode(false, distance, vertical)
-	else:
-		var darkness: float = world.day_night.darkness() if world.day_night != null else 0.0
-		var detect := lerpf(19.0, 31.0, darkness)
-		# A criatura é cega: o raio efetivo depende do barulho dos passos.
-		var player_speed := Vector2(player.velocity.x, player.velocity.z).length()
-		if player_speed < 0.4:
-			detect *= 0.55
-		elif player_speed > Player.WALK_SPEED + 0.6:
-			detect *= 1.25
-		_update_mode(distance < detect and vertical < 7.0, distance, vertical)
+	if _stun_left > 0.0:
+		_apply_stunned(delta)
+		return
+
+	var darkness: float = world.day_night.darkness() if world.day_night != null else 0.0
+	var detect := lerpf(19.0, 31.0, darkness)
+	# A criatura é cega: o raio efetivo depende do barulho dos passos.
+	var player_speed := Vector2(player.velocity.x, player.velocity.z).length()
+	if player_speed < 0.4:
+		detect *= 0.55
+	elif player_speed > Player.WALK_SPEED + 0.6:
+		detect *= 1.25
+	_update_mode(distance < detect and vertical < 7.0, distance, vertical)
 
 	var target := player.global_position
 	if _mode == Mode.WANDER:
@@ -215,9 +252,9 @@ func _hazard_ahead(direction: Vector3) -> bool:
 	var probe := here + direction * 2.4
 	if cave_dweller:
 		return false
-	if not world.is_player_underground():
-		var cave_delta := Vector2(probe.x, probe.z) - world.cave_entrance
-		if cave_delta.length() < 11.5:
+	var probe_xz := Vector2(probe.x, probe.z)
+	for entry in world.caves:
+		if probe_xz.distance_to(entry["entrance"]) < 11.5:
 			return true
 	var ground: float = world.character_height_at(probe.x, probe.z)
 	if ground < world.water_y() + 0.6:
@@ -233,7 +270,13 @@ func _pick_wander() -> void:
 		var radius := _rng.randf_range(2.0, home_radius)
 		var spot := home + Vector3(cos(angle) * radius, 0.0, sin(angle) * radius)
 		if not cave_dweller:
-			if Vector2(spot.x, spot.z).distance_to(world.cave_entrance) < 10.0:
+			var spot_xz := Vector2(spot.x, spot.z)
+			var blocked := false
+			for entry in world.caves:
+				if spot_xz.distance_to(entry["entrance"]) < 10.0:
+					blocked = true
+					break
+			if blocked:
 				continue
 			spot.y = world.character_height_at(spot.x, spot.z)
 			if spot.y < world.water_y() + 0.6:
@@ -254,11 +297,18 @@ func animation_name() -> String:
 
 
 func _play_loop(anim_name: String, blend: float = 0.24) -> void:
-	if _anim == null or _anim_state == anim_name:
+	if _anim == null:
+		return
+	if _anim_state == anim_name and _anim.current_animation == anim_name and _anim.is_playing():
 		return
 	if not _anim.has_animation(anim_name):
 		return
 	_anim_state = anim_name
+	# As animações importadas não vêm em loop: sem isso, Idle termina alguns
+	# segundos depois do spawn e o modelo congela sem animação ativa.
+	var anim := _anim.get_animation(anim_name)
+	if anim != null:
+		anim.loop_mode = Animation.LOOP_LINEAR
 	_anim.speed_scale = 1.0
 	_anim.play(anim_name, blend)
 

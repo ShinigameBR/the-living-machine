@@ -15,10 +15,9 @@ var cfg: TerrainConfig
 var terrain_noise: FastNoiseLite
 var item_noise: FastNoiseLite
 
-# Área aplainada ao redor da entrada da caverna (em coordenadas de mundo).
-var flatten_center := Vector2(1e12, 1e12)
-var flatten_radius := 0.0
-var flatten_height_norm := 0.0
+# Áreas aplainadas ao redor das entradas das cavernas (coordenadas de mundo).
+# Cada item tem `center: Vector2`, `radius: float` e `height_norm: float`.
+var flatten_areas: Array[Dictionary] = []
 
 
 func _init(config: TerrainConfig) -> void:
@@ -75,14 +74,18 @@ func _terrace(h: float) -> float:
 	return lerpf(h, stepped, cfg.terrace_strength)
 
 
-## Altura normalizada final, já com achatamento da clareira da caverna.
+## Altura normalizada final, já com o achatamento das clareiras das cavernas.
 func height_norm(x: float, z: float) -> float:
 	var h := _terrace(raw_height_norm(x, z))
-	if flatten_radius > 0.0:
-		var d := Vector2(x, z).distance_to(flatten_center)
-		if d < flatten_radius + 16.0:
-			var w: float = 1.0 - smoothstep(flatten_radius, flatten_radius + 16.0, d)
-			h = lerpf(h, flatten_height_norm, w)
+	for area in flatten_areas:
+		var radius: float = area["radius"]
+		if radius <= 0.0:
+			continue
+		var center: Vector2 = area["center"]
+		var d := Vector2(x, z).distance_to(center)
+		if d < radius + 16.0:
+			var w: float = 1.0 - smoothstep(radius, radius + 16.0, d)
+			h = lerpf(h, float(area["height_norm"]), w)
 	return clampf(h, 0.0, 1.0)
 
 

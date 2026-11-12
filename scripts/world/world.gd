@@ -17,6 +17,11 @@ const CAVE_DEPTH := 10.0
 const CAVE_CEILING := 8.0
 const SHAFT_HALF := 5.9
 const TOTAL_CORES := WorldState.TOTAL_CORES
+const CAVE_COUNT := 3
+const SURFACE_CORES := 4
+const STUN_RANGE := 22.0
+const STUN_SECONDS := 3.4
+const START_CELLS := 8
 
 var cfg: TerrainConfig
 var field: NoiseField
@@ -29,6 +34,10 @@ var landmarks: Node3D
 var water: MeshInstance3D
 var day_night: DayNightCycle
 
+## Cada caverna guarda `generator`, `entrance`, `rim_y`, `floor_y` e `lift`.
+## `cave`, `cave_entrance`, `cave_rim_y` e `cave_floor_y` apontam para a
+## primeira delas para compatibilidade com HUD, telas e saves antigos.
+var caves: Array[Dictionary] = []
 var cave: CaveGenerator
 var cave_entrance := Vector2.ZERO
 var cave_rim_y := 0.0
@@ -136,6 +145,9 @@ func _rebuild(seed_value: int, save_data: Dictionary) -> void:
 	_plan(seed_value)
 	if save_data.is_empty():
 		state.reset(seed_value)
+		# O aturdidor começa com algumas células para o jogador entender a arma;
+		# o resto é encontrado nos chunks.
+		state.inventory.add_item(ChunkBuilder.CELL_ID, START_CELLS)
 	else:
 		state.apply_save(save_data)
 	BuildNodes.new(self).run()
@@ -159,6 +171,7 @@ func _teardown() -> void:
 	_cores.clear()
 	_lore_sites.clear()
 	_seekers.clear()
+	caves.clear()
 	_socket_meshes.clear()
 	_machine_node = null
 	_lift_node = null
@@ -174,27 +187,45 @@ func _plan(seed_value: int) -> void:
 	# 1. Posição da máquina (perto da origem, em terra firme).
 	machine_pos = _find_ground_near(Vector2.ZERO, 6.0, 46.0, 0)
 
-	# 2. Entrada da caverna, longe da máquina e acima do nível da água.
-	cave_entrance = _find_cave_entrance()
-	var raw_norm := field.raw_height_norm(cave_entrance.x, cave_entrance.y)
-	field.flatten_center = cave_entrance
-	field.flatten_radius = 14.0
-	field.flatten_height_norm = clampf(raw_norm, cfg.water_level + 0.07, 0.72)
-	cave_rim_y = field.flatten_height_norm * cfg.max_height
-	cave_floor_y = cave_rim_y - CAVE_DEPTH
+	# 2. Cavernas: uma perto do spawn e duas progressivamente mais distantes.
+	caves.clear()
+	var ranges := [[64.0, 118.0], [210.0, 310.0], [360.0, 500.0]]
+	for i in ranges.size():
+		var range: Array = ranges[i]
+		var entrance := _find_cave_entrance(i, float(range[0]), float(range[1]))
+		var raw_norm := field.raw_height_norm(entrance.x, entrance.y)
+		var flat_norm := clampf(raw_norm, cfg.water_level + 0.07, 0.72)
+		var rim_y := flat_norm * cfg.max_height
+		var floor_y := rim_y - CAVE_DEPTH
+		var generator := CaveGenerator.new()
+		generator.ceiling_height = CAVE_CEILING
+		var cave_ok := generator.generate(seed_value ^ (0x5EEDCAFE + i * 7919),
+			46, 38, 2.0, floor_y)
+		if not cave_ok:
+			push_warning("Caverna %d não gerada; usando semente alternativa." % i)
+			generator.generate(seed_value + 777 + i * 101, 46, 38, 2.0, floor_y)
+		generator.set_origin_from_entrance(entrance)
+		# O centro do poço cai exatamente na entrada gerada.
+		entrance = Vector2(generator.entrance_world().x, generator.entrance_world().z)
+		field.flatten_areas.append({
+			"center": entrance,
+			"radius": 14.0,
+			"height_norm": flat_norm,
+		})
+		caves.append({
+			"generator": generator,
+			"entrance": entrance,
+			"rim_y": rim_y,
+			"floor_y": floor_y,
+			"index": i,
+		})
 
-	cave = CaveGenerator.new()
-	cave.ceiling_height = CAVE_CEILING
-	var cave_ok := cave.generate(seed_value ^ 0x5EEDCAFE, 46, 38, 2.0, cave_floor_y)
-	if not cave_ok:
-		push_warning("Caverna não gerada; usando semente alternativa.")
-		cave.generate(seed_value + 777, 46, 38, 2.0, cave_floor_y)
-	cave.set_origin_from_entrance(cave_entrance)
-	# Garante que o centro do poço caia exatamente na entrada gerada.
-	cave_entrance = Vector2(cave.entrance_world().x, cave.entrance_world().z)
-	cave_rim_y = maxf(cave_rim_y, cave_floor_y + CAVE_DEPTH)
+	cave = caves[0]["generator"]
+	cave_entrance = caves[0]["entrance"]
+	cave_rim_y = caves[0]["rim_y"]
+	cave_floor_y = caves[0]["floor_y"]
 
-	# 3. Núcleos: dois na superfície e um no fundo da caverna.
+	# 3. Núcleos: quatro na superfície e dois no fundo das cavernas.
 	_plan_cores(seed_value)
 
 	# 4. Registros de lore espalhados longe do eixo principal.
@@ -205,16 +236,24 @@ func _plan_cores(seed_value: int) -> void:
 	_cores.clear()
 	var rng := RandomNumberGenerator.new()
 	rng.seed = seed_value * 17 + 31
-	var radii := [135.0, 235.0]
-	for i in 2:
+	var radii := [170.0, 300.0, 450.0, 620.0]
+	for i in SURFACE_CORES:
 		var found := Vector3.ZERO
 		var ok := false
-		for attempt in 64:
+		for attempt in 90:
 			var angle := rng.randf() * TAU
-			var radius: float = radii[i] * (0.8 + 0.4 * rng.randf())
+			var radius: float = radii[i] * (0.88 + 0.24 * rng.randf())
 			var x := machine_pos.x + cos(angle) * radius
 			var z := machine_pos.z + sin(angle) * radius
-			if Vector2(x, z).distance_to(cave_entrance) < 16.0:
+			if not _clear_of_caves(Vector2(x, z), 18.0):
+				continue
+			var clear := true
+			for core in _cores:
+				var core_pos: Vector3 = core["position"]
+				if Vector2(x - core_pos.x, z - core_pos.z).length() < 90.0:
+					clear = false
+					break
+			if not clear:
 				continue
 			if not field.is_walkable(x, z):
 				continue
@@ -227,18 +266,35 @@ func _plan_cores(seed_value: int) -> void:
 			ok = true
 			break
 		if not ok:
-			found = machine_pos + Vector3(30.0 + i * 12.0, 0.0, 0.0)
+			var emergency_angle := TAU * float(i) / float(SURFACE_CORES) + 0.6
+			found = machine_pos + Vector3(cos(emergency_angle), 0.0, sin(emergency_angle)) * radii[i]
 			found.y = field.height_at(found.x, found.z) + 1.1
 			push_warning("Núcleo %d em posição de emergência (mapa difícil)." % i)
-		_cores.append({"key": "core:%d:%d" % [seed_value, i], "position": found, "index": i})
+		_cores.append({
+			"key": "core:%d:%d" % [seed_value, i],
+			"position": found,
+			"index": i,
+			"underground": false,
+		})
 
-	var cave_cells := cave.cells_by_distance()
-	var cave_core_pos := Vector3.ZERO
-	if not cave_cells.is_empty():
-		cave_core_pos = cave_cells[0]["position"] + Vector3(0.0, 0.8, 0.0)
-	else:
-		cave_core_pos = cave.entrance_world() + Vector3(0.0, 0.8, 0.0)
-	_cores.append({"key": "core:%d:%d" % [seed_value, 2], "position": cave_core_pos, "index": 2})
+	# Dois núcleos subterrâneos, um na primeira caverna e outro na mais distante.
+	for cave_index in [0, CAVE_COUNT - 1]:
+		var entry: Dictionary = caves[cave_index]
+		var generator: CaveGenerator = entry["generator"]
+		var cave_cells := generator.cells_by_distance()
+		var cave_core_pos := Vector3.ZERO
+		if not cave_cells.is_empty():
+			cave_core_pos = cave_cells[0]["position"] + Vector3(0.0, 0.8, 0.0)
+		else:
+			cave_core_pos = generator.entrance_world() + Vector3(0.0, 0.8, 0.0)
+		var index := _cores.size()
+		_cores.append({
+			"key": "core:%d:%d" % [seed_value, index],
+			"position": cave_core_pos,
+			"index": index,
+			"underground": true,
+			"cave_index": cave_index,
+		})
 
 
 ## Cinco registros fixos por semente (carta, pixação, estátua, maquete e diário).
@@ -306,6 +362,8 @@ func _find_lore_spot(rng: RandomNumberGenerator, index: int) -> Vector3:
 		var z := machine_pos.z + sin(angle) * radius
 		if Vector2(x, z).distance_to(cave_entrance) < 26.0:
 			continue
+		if not _clear_of_caves(Vector2(x, z), 26.0):
+			continue
 		if not field.is_walkable(x, z):
 			continue
 		if field.slope_at(x, z) > 0.85:
@@ -352,13 +410,13 @@ func _find_ground_near(center: Vector2, min_radius: float, max_radius: float, an
 	return Vector3(center.x, field.height_at(center.x, center.y), center.y)
 
 
-func _find_cave_entrance() -> Vector2:
+func _find_cave_entrance(index: int, min_radius: float, max_radius: float) -> Vector2:
 	var rng := RandomNumberGenerator.new()
-	rng.seed = cfg.world_seed + 90210
+	rng.seed = cfg.world_seed + 90210 + index * 104729
 	var origin2 := Vector2(machine_pos.x, machine_pos.z)
-	for attempt in 80:
+	for attempt in 140:
 		var angle := rng.randf() * TAU
-		var radius := rng.randf_range(64.0, 118.0)
+		var radius := rng.randf_range(min_radius, max_radius)
 		var x := origin2.x + cos(angle) * radius
 		var z := origin2.y + sin(angle) * radius
 		# alinha ao grid de 2 m para o buraco cair certinho entre os vértices
@@ -369,12 +427,24 @@ func _find_cave_entrance() -> Vector2:
 			continue
 		if field.slope_at(x, z) > 1.1:
 			continue
+		if not _clear_of_caves(Vector2(x, z), 60.0):
+			continue
 		return Vector2(x, z)
-	# Emergência determinística.
-	var fallback := origin2 + Vector2(0.0, 80.0)
+	# Emergência determinística: anel na distância média, longe das outras.
+	var fallback_angle := TAU * float(index) / float(CAVE_COUNT) + 0.7
+	var fallback := origin2 + Vector2(cos(fallback_angle), sin(fallback_angle)) \
+		* (min_radius + max_radius) * 0.5
 	fallback.x = roundf(fallback.x / cfg.cell_size) * cfg.cell_size
 	fallback.y = roundf(fallback.y / cfg.cell_size) * cfg.cell_size
 	return fallback
+
+
+func _clear_of_caves(point: Vector2, radius: float) -> bool:
+	for entry in caves:
+		var entrance: Vector2 = entry["entrance"]
+		if point.distance_to(entrance) < radius:
+			return false
+	return true
 
 
 func _spawn_position() -> Vector3:
@@ -499,10 +569,11 @@ func find_interaction(from: Vector3, forward: Vector3) -> Dictionary:
 			continue
 		if dist < best_score:
 			best_score = dist
+			var is_cell: bool = node.item_id == ChunkBuilder.CELL_ID
 			best = {
 				"kind": "scrap",
 				"node": node,
-				"prompt": "[E]  COLETAR SUCATA",
+				"prompt": "[E]  COLETAR %s" % ("CÉLULA" if is_cell else "SUCATA"),
 			}
 
 	for core in _cores:
@@ -552,10 +623,19 @@ func find_interaction(from: Vector3, forward: Vector3) -> Dictionary:
 			best = {"kind": "machine", "node": _machine_node, "prompt": prompt}
 			best_score = dist
 
-	if _lift_node != null:
-		var dist := from.distance_to(_lift_node.global_position + Vector3(0.0, 1.0, 0.0))
+	for entry in caves:
+		var lift: Node3D = entry.get("lift")
+		if lift == null or not is_instance_valid(lift):
+			continue
+		var dist := from.distance_to(lift.global_position + Vector3(0.0, 1.0, 0.0))
 		if dist < 3.8 and dist < best_score:
-			best = {"kind": "lift", "node": _lift_node, "prompt": "[E]  SUBIR À SUPERFÍCIE"}
+			best_score = dist
+			best = {
+				"kind": "lift",
+				"node": lift,
+				"cave_index": int(entry["index"]),
+				"prompt": "[E]  SUBIR À SUPERFÍCIE",
+			}
 
 	return best
 
@@ -569,7 +649,7 @@ func do_interaction(target: Dictionary, _who: Player) -> void:
 		"machine":
 			_activate_machine()
 		"lift":
-			_use_lift()
+			_use_lift(int(target.get("cave_index", 0)))
 		"lore":
 			_read_lore(target["site"])
 
@@ -589,10 +669,13 @@ func _collect_scrap(node: ItemPickup) -> void:
 		return
 	if state.collect_item(node.key, node.item_id, node.amount):
 		_pickups.erase(node)
-		message.emit("SUCATA +%d" % node.amount)
-		state.heal(2.0)
-		health_changed.emit(state.health)
-		AudioDirector.play("pickup", -11.0, randf_range(0.94, 1.06))
+		var is_cell: bool = node.item_id == ChunkBuilder.CELL_ID
+		var label := "CÉLULA" if is_cell else "SUCATA"
+		message.emit("%s +%d" % [label, node.amount])
+		if not is_cell:
+			state.heal(2.0)
+			health_changed.emit(state.health)
+		AudioDirector.play("pickup", -11.0, randf_range(0.94, 1.06) * (1.25 if is_cell else 1.0))
 		node.queue_free()
 	else:
 		message.emit("INVENTÁRIO CHEIO — ITEM NO CHÃO")
@@ -629,8 +712,10 @@ func _activate_machine() -> void:
 	victory.emit()
 
 
-func _use_lift() -> void:
-	var true_surface := _surface_exit_position()
+func _use_lift(cave_index: int) -> void:
+	if cave_index < 0 or cave_index >= caves.size():
+		return
+	var true_surface := _surface_exit_position(caves[cave_index])
 	player.teleport(_to_local(true_surface))
 	chunks.warmup(true_surface)
 	message.emit("DE VOLTA À SUPERFÍCIE")
@@ -650,18 +735,20 @@ func _to_true(local_position: Vector3) -> Vector3:
 	return local_position + _origin_offset
 
 
-func _surface_exit_position() -> Vector3:
+func _surface_exit_position(entry: Dictionary) -> Vector3:
+	var entrance: Vector2 = entry["entrance"]
+	var rim_y: float = entry["rim_y"]
 	for i in 8:
 		var angle := TAU * float(i) / 8.0 + 0.4
 		var pos := Vector3(
-			cave_entrance.x + cos(angle) * 8.5,
+			entrance.x + cos(angle) * 8.5,
 			0.0,
-			cave_entrance.y + sin(angle) * 8.5
+			entrance.y + sin(angle) * 8.5
 		)
 		if field.is_walkable(pos.x, pos.z):
 			pos.y = field.height_at(pos.x, pos.z) + 0.4
 			return pos
-	return Vector3(cave_entrance.x, cave_rim_y + 0.5, cave_entrance.y)
+	return Vector3(entrance.x, rim_y + 0.5, entrance.y)
 
 
 func _update_sockets() -> void:
@@ -708,35 +795,50 @@ func navigation_targets() -> Array[Dictionary]:
 			continue
 		var pos: Vector3 = entry["position"]
 		var core_index := int(entry.get("index", i))
+		var underground := bool(entry.get("underground", false))
 		out.append({
 			"id": str(entry["key"]),
 			"label": "NÚCLEO %d" % (core_index + 1),
 			"short": "NÚCLEO %d" % (core_index + 1),
 			"kind": "core",
 			"position": pos,
-			"underground": pos.y < cave_rim_y - 4.0,
+			"underground": underground,
 		})
-	out.append({
-		"id": "cave",
-		"label": "ENTRADA DA CAVERNA",
-		"short": "CAVERNA",
-		"kind": "cave",
-		"position": Vector3(cave_entrance.x, cave_rim_y, cave_entrance.y),
-		"underground": false,
-	})
+	for entry in caves:
+		var entrance: Vector2 = entry["entrance"]
+		var rim_y: float = entry["rim_y"]
+		var index := int(entry["index"])
+		out.append({
+			"id": "cave_%d" % index,
+			"label": "ENTRADA DA CAVERNA %d" % (index + 1),
+			"short": "CAVERNA %d" % (index + 1),
+			"kind": "cave",
+			"position": Vector3(entrance.x, rim_y, entrance.y),
+			"underground": false,
+		})
 	return out
 
 
+## Índice da caverna em que a posição verdadeira está, ou -1 na superfície.
+func cave_index_at(true_pos: Vector3) -> int:
+	for entry in caves:
+		var generator: CaveGenerator = entry["generator"]
+		var local := Vector2(true_pos.x, true_pos.z) - generator.origin_xz
+		var inside := local.x > -2.0 and local.x < generator.width * generator.cell_size + 2.0 \
+			and local.y > -2.0 and local.y < generator.height * generator.cell_size + 2.0
+		if inside and true_pos.y < float(entry["rim_y"]) - 2.0:
+			return int(entry["index"])
+	return -1
+
+
+func player_cave_index() -> int:
+	if player == null:
+		return -1
+	return cave_index_at(player.global_position + _origin_offset)
+
+
 func is_player_underground() -> bool:
-	if player == null or cave == null:
-		return false
-	var true_pos := player.global_position + _origin_offset
-	# A caverna ocupa um retângulo em torno da entrada. Fora dele, estar
-	# abaixo da cota da borda não significa estar no subsolo.
-	var local := Vector2(true_pos.x, true_pos.z) - cave.origin_xz
-	var inside := local.x > -2.0 and local.x < cave.width * cave.cell_size + 2.0 \
-		and local.y > -2.0 and local.y < cave.height * cave.cell_size + 2.0
-	return inside and true_pos.y < cave_rim_y - 2.0
+	return player_cave_index() >= 0
 
 
 # --- Inimigo ---------------------------------------------------------------
@@ -768,12 +870,12 @@ func seeker_active_count() -> int:
 func seeker_danger_level() -> float:
 	if player == null:
 		return 0.0
-	var underground := is_player_underground()
+	var player_cave := player_cave_index()
 	var danger := 0.0
 	for seeker in _seekers:
 		if not is_instance_valid(seeker) or not seeker.active:
 			continue
-		if seeker.cave_dweller != underground:
+		if seeker.cave_index != player_cave:
 			continue
 		var dx := seeker.global_position.x - player.global_position.x
 		var dz := seeker.global_position.z - player.global_position.z
@@ -797,6 +899,36 @@ func cave_seeker() -> Seeker:
 		if is_instance_valid(seeker) and seeker.cave_dweller:
 			return seeker
 	return null
+
+
+## Disparo do aturdidor: consome uma célula e faz um hitscan curto. A arma
+## nunca mata — apenas interrompe o Seeker por alguns segundos.
+func fire_stun(origin: Vector3, direction: Vector3) -> bool:
+	if state == null or player == null:
+		return false
+	if state.inventory.count(ChunkBuilder.CELL_ID) <= 0:
+		message.emit("SEM CÉLULAS — PROCURE CÉLULAS NO CHÃO")
+		AudioDirector.play("ui_deny", -14.0)
+		return false
+	state.inventory.remove_item(ChunkBuilder.CELL_ID, 1)
+	AudioDirector.play("stun_shot", -8.0, randf_range(0.96, 1.05))
+	var forward := direction.normalized()
+	if forward.length_squared() < 0.5:
+		return true
+	var space := get_world_3d().direct_space_state
+	var query := PhysicsRayQueryParameters3D.create(
+		origin, origin + forward * STUN_RANGE, 0xFFFFFFFF, [player.get_rid()])
+	query.collide_with_areas = false
+	var hit := space.intersect_ray(query)
+	if not hit.is_empty():
+		var collider = hit.get("collider")
+		if collider is Seeker:
+			(collider as Seeker).stun(STUN_SECONDS)
+			AudioDirector.play("stun_hit", -7.0)
+			message.emit("SEEKER ATORDOADO")
+		else:
+			AudioDirector.play("stun_hit", -16.0, 1.45)
+	return true
 
 
 func damage_player(amount: float, cause: String = "") -> void:
@@ -895,9 +1027,11 @@ class BuildNodes:
 		w.world_root.add_child(w.landmarks)
 
 		var builder := ChunkBuilder.new(w.cfg, w.field, w.state)
-		builder.hole_enabled = true
-		builder.hole_center = w.cave_entrance
-		builder.hole_radius = SHAFT_HALF - 0.4
+		for entry in w.caves:
+			builder.holes.append({
+				"center": entry["entrance"],
+				"radius": SHAFT_HALF - 0.4,
+			})
 		builder.machine_center = Vector2(w.machine_pos.x, w.machine_pos.z)
 		for site in w._lore_sites:
 			var site_pos: Vector3 = site["position"]
@@ -911,8 +1045,8 @@ class BuildNodes:
 		w.world_root.add_child(w.chunks)
 
 		_build_water()
-		_build_cave()
-		_build_shaft()
+		_build_caves()
+		_build_shafts()
 		_build_entrance_dressing()
 		_build_machine()
 		_build_machine_dressing()
@@ -937,158 +1071,172 @@ class BuildNodes:
 		w.world_root.add_child(w.water)
 		w._apply_ripples()
 
-	func _build_cave() -> void:
-		var data := w.cave.build_mesh()
-		var mesh_instance := MeshInstance3D.new()
-		mesh_instance.name = "CaveMesh"
-		mesh_instance.mesh = data["mesh"]
-		var mat: ShaderMaterial = w._concrete_mat.duplicate()
-		mat.set_shader_parameter("tint", Color(0.33, 0.32, 0.285))
-		mat.set_shader_parameter("moss", 0.18)
-		mat.set_shader_parameter("grime", 0.4)
-		mesh_instance.material_override = mat
-		mesh_instance.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
-		w.landmarks.add_child(mesh_instance)
+	func _build_caves() -> void:
+		for entry in w.caves:
+			var index := int(entry["index"])
+			var generator: CaveGenerator = entry["generator"]
+			var data := generator.build_mesh()
+			var mesh_instance := MeshInstance3D.new()
+			mesh_instance.name = "CaveMesh_%d" % index
+			mesh_instance.mesh = data["mesh"]
+			var mat: ShaderMaterial = w._concrete_mat.duplicate()
+			mat.set_shader_parameter("tint", Color(0.33, 0.32, 0.285))
+			mat.set_shader_parameter("moss", 0.18)
+			mat.set_shader_parameter("grime", 0.4)
+			mesh_instance.material_override = mat
+			mesh_instance.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+			w.landmarks.add_child(mesh_instance)
 
-		var body := StaticBody3D.new()
-		var shape := CollisionShape3D.new()
-		var concave := ConcavePolygonShape3D.new()
-		concave.backface_collision = true
-		concave.set_faces(data["faces"])
-		shape.shape = concave
-		body.add_child(shape)
-		w.landmarks.add_child(body)
+			var body := StaticBody3D.new()
+			body.name = "CaveBody_%d" % index
+			var shape := CollisionShape3D.new()
+			var concave := ConcavePolygonShape3D.new()
+			concave.backface_collision = true
+			concave.set_faces(data["faces"])
+			shape.shape = concave
+			body.add_child(shape)
+			w.landmarks.add_child(body)
 
-		var entrance := w.cave.entrance_world()
-		var light := OmniLight3D.new()
-		light.position = entrance + Vector3(0.0, 4.0, 0.0)
-		light.light_color = Color(0.95, 0.82, 0.6)
-		light.light_energy = 2.2
-		light.omni_range = 20.0
-		light.omni_attenuation = 1.2
-		w.landmarks.add_child(light)
+			var entrance := generator.entrance_world()
+			var light := OmniLight3D.new()
+			light.position = entrance + Vector3(0.0, 4.0, 0.0)
+			light.light_color = Color(0.95, 0.82, 0.6)
+			light.light_energy = 2.2
+			light.omni_range = 20.0
+			light.omni_attenuation = 1.2
+			w.landmarks.add_child(light)
 
-		var cells := w.cave.cells_by_distance()
-		if not cells.is_empty():
-			var deepest: Dictionary = cells[0]
-			var cave_light := OmniLight3D.new()
-			cave_light.position = deepest["position"] + Vector3(0.0, 3.0, 0.0)
-			cave_light.light_color = Color(0.45, 0.9, 0.82)
-			cave_light.light_energy = 1.6
-			cave_light.omni_range = 14.0
-			w.landmarks.add_child(cave_light)
+			var cells := generator.cells_by_distance()
+			if not cells.is_empty():
+				var deepest: Dictionary = cells[0]
+				var cave_light := OmniLight3D.new()
+				cave_light.position = deepest["position"] + Vector3(0.0, 3.0, 0.0)
+				cave_light.light_color = Color(0.45, 0.9, 0.82)
+				cave_light.light_energy = 1.6
+				cave_light.omni_range = 14.0
+				w.landmarks.add_child(cave_light)
 
-	func _build_shaft() -> void:
-		var entrance := w.cave_entrance
-		var top := w.cave_rim_y + 0.7
-		var bottom := w.cave_floor_y - 0.4
-		var height := top - bottom
-		var center_y := (top + bottom) * 0.5
-		var wall_length := SHAFT_HALF * 2.0 + 2.4
-		var thickness := 1.3
+	func _build_shafts() -> void:
+		w._lift_node = null
+		for entry in w.caves:
+			var index := int(entry["index"])
+			var entrance: Vector2 = entry["entrance"]
+			var rim_y: float = entry["rim_y"]
+			var floor_y: float = entry["floor_y"]
+			var top := rim_y + 0.7
+			var bottom := floor_y - 0.4
+			var height := top - bottom
+			var center_y := (top + bottom) * 0.5
+			var wall_length := SHAFT_HALF * 2.0 + 2.4
+			var thickness := 1.3
 
-		var walls := [
-			Vector3(0.0, 0.0, -SHAFT_HALF - thickness * 0.5),
-			Vector3(0.0, 0.0, SHAFT_HALF + thickness * 0.5),
-			Vector3(-SHAFT_HALF - thickness * 0.5, 0.0, 0.0),
-			Vector3(SHAFT_HALF + thickness * 0.5, 0.0, 0.0),
-		]
-		for i in walls.size():
-			var offset: Vector3 = walls[i]
-			var size := Vector3(wall_length, height, thickness)
-			if absf(offset.x) > 0.01:
-				size = Vector3(thickness, height, wall_length)
-			var wall_pos := Vector3(entrance.x + offset.x, center_y, entrance.y + offset.z)
-			_add_box(w.landmarks, wall_pos, size, Color(0.27, 0.26, 0.235), 0.12, true)
+			var walls := [
+				Vector3(0.0, 0.0, -SHAFT_HALF - thickness * 0.5),
+				Vector3(0.0, 0.0, SHAFT_HALF + thickness * 0.5),
+				Vector3(-SHAFT_HALF - thickness * 0.5, 0.0, 0.0),
+				Vector3(SHAFT_HALF + thickness * 0.5, 0.0, 0.0),
+			]
+			for i in walls.size():
+				var offset: Vector3 = walls[i]
+				var size := Vector3(wall_length, height, thickness)
+				if absf(offset.x) > 0.01:
+					size = Vector3(thickness, height, wall_length)
+				var wall_pos := Vector3(entrance.x + offset.x, center_y, entrance.y + offset.z)
+				_add_box(w.landmarks, wall_pos, size, Color(0.27, 0.26, 0.235), 0.12, true)
 
-		# Plataforma do elevador no fundo do poço.
-		w._lift_node = Node3D.new()
-		w._lift_node.name = "Lift"
-		w.landmarks.add_child(w._lift_node)
-		w._lift_node.position = Vector3(entrance.x, w.cave_floor_y + 0.12, entrance.y)
-		_add_box(w._lift_node, Vector3.ZERO, Vector3(3.4, 0.24, 3.4), Color(0.34, 0.33, 0.30), 0.1, true)
-		_add_box(w._lift_node, Vector3(0.0, 0.18, 1.5), Vector3(3.4, 0.12, 0.12), Color(0.55, 0.45, 0.20), 0.0, false)
-		var lift_light := OmniLight3D.new()
-		lift_light.position = Vector3(0.0, 1.4, 0.0)
-		lift_light.light_color = Color(0.95, 0.78, 0.42)
-		lift_light.light_energy = 1.0
-		lift_light.omni_range = 6.0
-		w._lift_node.add_child(lift_light)
+			# Plataforma do elevador no fundo do poço.
+			var lift := Node3D.new()
+			lift.name = "Lift_%d" % index
+			w.landmarks.add_child(lift)
+			lift.position = Vector3(entrance.x, floor_y + 0.12, entrance.y)
+			_add_box(lift, Vector3.ZERO, Vector3(3.4, 0.24, 3.4), Color(0.34, 0.33, 0.30), 0.1, true)
+			_add_box(lift, Vector3(0.0, 0.18, 1.5), Vector3(3.4, 0.12, 0.12), Color(0.55, 0.45, 0.20), 0.0, false)
+			var lift_light := OmniLight3D.new()
+			lift_light.position = Vector3(0.0, 1.4, 0.0)
+			lift_light.light_color = Color(0.95, 0.78, 0.42)
+			lift_light.light_energy = 1.0
+			lift_light.omni_range = 6.0
+			lift.add_child(lift_light)
+			entry["lift"] = lift
+			if w._lift_node == null:
+				w._lift_node = lift
 
-		# Escada de serviço encostada numa das paredes, com trilhos contínuos
-		# ligando o piso ao topo do poço.
-		var ladder_x := entrance.x
-		var ladder_z := entrance.y - SHAFT_HALF + 0.25
-		var last_rung_y := w.cave_floor_y + 0.8
-		var rung_mat: ShaderMaterial = w._concrete_mat.duplicate()
-		rung_mat.set_shader_parameter("tint", Color(0.40, 0.38, 0.31))
-		rung_mat.set_shader_parameter("moss", 0.25)
-		for step in 10:
-			var y := w.cave_floor_y + 0.8 + step * 0.8
-			if y > w.cave_rim_y - 0.4:
-				break
-			var rung := MeshInstance3D.new()
-			var box := BoxMesh.new()
-			box.size = Vector3(2.6, 0.12, 0.12)
-			rung.mesh = box
-			rung.material_override = rung_mat
-			rung.position = Vector3(ladder_x, y, ladder_z)
-			w.landmarks.add_child(rung)
-			last_rung_y = y
-		var rail_bottom := w.cave_floor_y + 0.1
-		var rail_top := last_rung_y + 0.5
-		var rail_height := rail_top - rail_bottom
-		for side in [-1.3, 1.3]:
-			var rail := MeshInstance3D.new()
-			var rail_box := BoxMesh.new()
-			rail_box.size = Vector3(0.12, rail_height, 0.12)
-			rail.mesh = rail_box
-			rail.material_override = rung_mat
-			rail.position = Vector3(ladder_x + side, (rail_bottom + rail_top) * 0.5, ladder_z)
-			w.landmarks.add_child(rail)
+			# Escada de serviço encostada numa das paredes, com trilhos contínuos
+			# ligando o piso ao topo do poço.
+			var ladder_x := entrance.x
+			var ladder_z := entrance.y - SHAFT_HALF + 0.25
+			var last_rung_y := floor_y + 0.8
+			var rung_mat: ShaderMaterial = w._concrete_mat.duplicate()
+			rung_mat.set_shader_parameter("tint", Color(0.40, 0.38, 0.31))
+			rung_mat.set_shader_parameter("moss", 0.25)
+			for step in 10:
+				var y := floor_y + 0.8 + step * 0.8
+				if y > rim_y - 0.4:
+					break
+				var rung := MeshInstance3D.new()
+				var box := BoxMesh.new()
+				box.size = Vector3(2.6, 0.12, 0.12)
+				rung.mesh = box
+				rung.material_override = rung_mat
+				rung.position = Vector3(ladder_x, y, ladder_z)
+				w.landmarks.add_child(rung)
+				last_rung_y = y
+			var rail_bottom := floor_y + 0.1
+			var rail_top := last_rung_y + 0.5
+			var rail_height := rail_top - rail_bottom
+			for side in [-1.3, 1.3]:
+				var rail := MeshInstance3D.new()
+				var rail_box := BoxMesh.new()
+				rail_box.size = Vector3(0.12, rail_height, 0.12)
+				rail.mesh = rail_box
+				rail.material_override = rung_mat
+				rail.position = Vector3(ladder_x + side, (rail_bottom + rail_top) * 0.5, ladder_z)
+				w.landmarks.add_child(rail)
 
 	func _build_entrance_dressing() -> void:
-		var entrance := w.cave_entrance
-		# Quatro pilares marcam a boca da caverna a partir de longe.
-		for i in 4:
-			var angle := TAU * float(i) / 4.0 + PI * 0.25
-			var x := entrance.x + cos(angle) * 9.4
-			var z := entrance.y + sin(angle) * 9.4
-			var ground := w.field.height_at(x, z)
-			_grounded("pillar", x, z, angle, 1.0, true, false)
-			if i == 0:
-				_grounded("lamp", x, z, angle, 1.0, false)
-				var lamp_light := OmniLight3D.new()
-				lamp_light.position = Vector3(x, ground + 1.2, z)
-				lamp_light.light_color = Color(1.0, 0.78, 0.46)
-				lamp_light.light_energy = 1.1
-				lamp_light.omni_range = 9.0
-				w.landmarks.add_child(lamp_light)
+		for entry in w.caves:
+			var index := int(entry["index"])
+			var entrance: Vector2 = entry["entrance"]
+			var floor_y: float = entry["floor_y"]
+			# Quatro pilares marcam a boca da caverna a partir de longe.
+			for i in 4:
+				var angle := TAU * float(i) / 4.0 + PI * 0.25
+				var x := entrance.x + cos(angle) * 9.4
+				var z := entrance.y + sin(angle) * 9.4
+				var ground := w.field.height_at(x, z)
+				_grounded("pillar", x, z, angle, 1.0, true, false)
+				if i == 0:
+					_grounded("lamp", x, z, angle, 1.0, false)
+					var lamp_light := OmniLight3D.new()
+					lamp_light.position = Vector3(x, ground + 1.2, z)
+					lamp_light.light_color = Color(1.0, 0.78, 0.46)
+					lamp_light.light_energy = 1.1
+					lamp_light.omni_range = 9.0
+					w.landmarks.add_child(lamp_light)
 
-		# Suprimentos e um monitor no fundo do poço, ao lado do elevador.
-		var floor_y := w.cave_floor_y
-		AssetLibrary.spawn(w.landmarks, "crate", Vector3(entrance.x + 2.9, floor_y, entrance.y - 1.6), 0.35, 1.0)
-		AssetLibrary.spawn(w.landmarks, "barrel", Vector3(entrance.x + 4.2, floor_y, entrance.y - 2.7), 0.0, 1.0)
-		AssetLibrary.spawn(w.landmarks, "barrel_b", Vector3(entrance.x + 3.0, floor_y, entrance.y - 3.3), 0.8, 1.0)
-		AssetLibrary.spawn(w.landmarks, "crate", Vector3(entrance.x - 2.9, floor_y, entrance.y - 2.2), -0.2, 1.0)
-		var wall_crate_top := floor_y + AssetLibrary.collision_size("crate").y
-		AssetLibrary.spawn(w.landmarks, "screen",
-			Vector3(entrance.x - 2.9, wall_crate_top + AssetLibrary.base_offset("screen"),
-				entrance.y - 2.2), PI, 1.0, false)
-		var screen_light := OmniLight3D.new()
-		screen_light.position = Vector3(entrance.x - 2.6, wall_crate_top + 0.7, entrance.y - 2.0)
-		screen_light.light_color = Color(0.48, 0.86, 0.78)
-		screen_light.light_energy = 1.0
-		screen_light.omni_range = 5.5
-		w.landmarks.add_child(screen_light)
+			# Suprimentos e um monitor no fundo do poço, ao lado do elevador.
+			AssetLibrary.spawn(w.landmarks, "crate", Vector3(entrance.x + 2.9, floor_y, entrance.y - 1.6), 0.35, 1.0)
+			AssetLibrary.spawn(w.landmarks, "barrel", Vector3(entrance.x + 4.2, floor_y, entrance.y - 2.7), 0.0, 1.0)
+			AssetLibrary.spawn(w.landmarks, "barrel_b", Vector3(entrance.x + 3.0, floor_y, entrance.y - 3.3), 0.8, 1.0)
+			AssetLibrary.spawn(w.landmarks, "crate", Vector3(entrance.x - 2.9, floor_y, entrance.y - 2.2), -0.2, 1.0)
+			var wall_crate_top := floor_y + AssetLibrary.collision_size("crate").y
+			AssetLibrary.spawn(w.landmarks, "screen",
+				Vector3(entrance.x - 2.9, wall_crate_top + AssetLibrary.base_offset("screen"),
+					entrance.y - 2.2), PI, 1.0, false)
+			var screen_light := OmniLight3D.new()
+			screen_light.position = Vector3(entrance.x - 2.6, wall_crate_top + 0.7, entrance.y - 2.0)
+			screen_light.light_color = Color(0.48, 0.86, 0.78)
+			screen_light.light_energy = 1.0
+			screen_light.omni_range = 5.5
+			w.landmarks.add_child(screen_light)
 
-		# Tubulação empilhada no canto do poço.
-		for corner in [Vector2(SHAFT_HALF - 1.3, -SHAFT_HALF + 1.3),
-				Vector2(-SHAFT_HALF + 1.3, -SHAFT_HALF + 1.3)]:
-			for i in 3:
-				var y := floor_y + i * 3.3
-				AssetLibrary.spawn(w.landmarks, "pipe",
-					Vector3(entrance.x + corner.x, y, entrance.y + corner.y), 0.0, 1.0, false)
+			# Tubulação empilhada no canto do poço.
+			for corner in [Vector2(SHAFT_HALF - 1.3, -SHAFT_HALF + 1.3),
+					Vector2(-SHAFT_HALF + 1.3, -SHAFT_HALF + 1.3)]:
+				for i in 3:
+					var y := floor_y + i * 3.3
+					AssetLibrary.spawn(w.landmarks, "pipe",
+						Vector3(entrance.x + corner.x, y, entrance.y + corner.y), 0.0, 1.0, false)
 
 	func _build_machine_dressing() -> void:
 		var base := w.machine_pos
@@ -1373,45 +1521,61 @@ class BuildNodes:
 		var rng := RandomNumberGenerator.new()
 		rng.seed = w.cfg.world_seed ^ 0xA11CE
 
-		var placed := 0
-		for attempt in 260:
-			if placed >= 2:
+		# Quatro criaturas de superfície. Cada uma guarda sua própria casa e
+		# respeita a distância das outras para não nascerem empilhadas.
+		var surface_points: Array[Vector2] = []
+		for i in 4:
+			var chosen := Vector2(1e12, 1e12)
+			for attempt in 160:
+				var angle := rng.randf() * TAU
+				var radius := rng.randf_range(58.0, 170.0)
+				var x := w.machine_pos.x + cos(angle) * radius
+				var z := w.machine_pos.z + sin(angle) * radius
+				var point := Vector2(x, z)
+				if not w._clear_of_caves(point, 24.0):
+					continue
+				if not w.field.is_walkable(x, z):
+					continue
+				if w.field.slope_at(x, z) > 0.9:
+					continue
+				if w.field.height_at(x, z) < w.water_y() + 1.5:
+					continue
+				var too_close := false
+				for other in surface_points:
+					if point.distance_to(other) < 45.0:
+						too_close = true
+						break
+				if too_close:
+					continue
+				chosen = point
 				break
-			var angle := rng.randf() * TAU
-			var radius := rng.randf_range(60.0, 140.0)
-			var x := w.machine_pos.x + cos(angle) * radius
-			var z := w.machine_pos.z + sin(angle) * radius
-			if Vector2(x, z).distance_to(w.cave_entrance) < 24.0:
-				continue
-			if not w.field.is_walkable(x, z):
-				continue
-			if w.field.slope_at(x, z) > 0.9:
-				continue
-			var ground := w.field.height_at(x, z)
-			if ground < w.water_y() + 1.5:
-				continue
-			_spawn_seeker(Vector3(x, ground, z), false, "Seeker_Surface_%d" % placed)
-			placed += 1
+			if chosen.x > 90000.0:
+				var fallback := w._find_ground_near(Vector2(w.machine_pos.x, w.machine_pos.z),
+					62.0, 150.0, TAU * float(i) / 4.0 + 0.4)
+				chosen = Vector2(fallback.x, fallback.z)
+			surface_points.append(chosen)
+			var ground := w.field.height_at(chosen.x, chosen.y)
+			_spawn_seeker(Vector3(chosen.x, ground, chosen.y), -1, "Seeker_Surface_%d" % i)
 
-		if placed == 0:
-			var fallback := w._find_ground_near(Vector2(w.machine_pos.x, w.machine_pos.z),
-				64.0, 120.0, 1.9)
-			_spawn_seeker(fallback, false, "Seeker_Surface_0")
+		# Uma criatura por caverna, no meio do labirinto e longe do núcleo.
+		for entry in w.caves:
+			var index := int(entry["index"])
+			var generator: CaveGenerator = entry["generator"]
+			var cells := generator.cells_by_distance()
+			var pos := generator.entrance_world()
+			if not cells.is_empty():
+				var cell: Dictionary = cells[mini(cells.size() - 1, cells.size() / 2)]
+				pos = cell["position"] + Vector3(0.0, 0.12, 0.0)
+			_spawn_seeker(pos, index, "Seeker_Cave_%d" % index)
 
-		var cells := w.cave.cells_by_distance()
-		if not cells.is_empty():
-			var index := clampi(cells.size() / 3, 0, cells.size() - 1)
-			var cell: Dictionary = cells[index]
-			var pos: Vector3 = cell["position"] + Vector3(0.0, 0.12, 0.0)
-			_spawn_seeker(pos, true, "Seeker_Cave")
-
-	func _spawn_seeker(pos: Vector3, dweller: bool, node_name: String) -> void:
+	func _spawn_seeker(pos: Vector3, cave_idx: int, node_name: String) -> void:
 		var seeker := Seeker.new()
 		seeker.name = node_name
 		seeker.world = w
-		seeker.cave_dweller = dweller
+		seeker.cave_index = cave_idx
+		seeker.cave_dweller = cave_idx >= 0
 		seeker.home = pos
-		seeker.home_radius = 8.0 if dweller else 13.0
+		seeker.home_radius = 8.0 if cave_idx >= 0 else 13.0
 		seeker.position = pos
 		w.landmarks.add_child(seeker)
 		w._seekers.append(seeker)
@@ -1428,10 +1592,10 @@ class BuildNodes:
 		_add_box(w._machine_node, Vector3(0.0, 9.1, 0.0), Vector3(5.4, 0.9, 5.4), Color(0.26, 0.255, 0.24), 0.4, true)
 		_add_box(w._machine_node, Vector3(0.0, 10.2, 0.0), Vector3(1.4, 1.4, 1.4), Color(0.42, 0.41, 0.38), 0.25, true)
 
-		# Três encaixes de núcleo ao redor da base, cada um sobre um pedestal
+		# Seis encaixes de núcleo ao redor da base, cada um sobre um pedestal
 		# que nasce no topo da laje (nada flutua).
-		for i in 3:
-			var angle := TAU * float(i) / 3.0 - PI * 0.5
+		for i in TOTAL_CORES:
+			var angle := TAU * float(i) / float(TOTAL_CORES) - PI * 0.5
 			var support := _add_box(w._machine_node,
 				Vector3(cos(angle) * 3.7, 1.55, sin(angle) * 3.7),
 				Vector3(0.85, 1.0, 0.85), Color(0.24, 0.245, 0.23), 0.35, false)
@@ -1524,7 +1688,7 @@ func _on_chunk_loaded(chunk: Node3D, data: Dictionary) -> void:
 		pickup.key = def["key"]
 		pickup.item_id = def["id"]
 		pickup.amount = def["amount"]
-		pickup.display_name = "SUCATA"
+		pickup.display_name = "CÉLULA" if str(def["id"]) == ChunkBuilder.CELL_ID else "SUCATA"
 		pickup.position = def["position"] - chunk.position
 		chunk.add_child(pickup)
 		_pickups.append(pickup)

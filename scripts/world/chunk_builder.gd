@@ -5,6 +5,7 @@ extends RefCounted
 ## existem nem onde o jogador está, e sempre amostra em coordenada global.
 
 const SCRAP_ID := "sucata"
+const CELL_ID := "celula"
 
 ## Pools de props por tipo de aglomerado. Modelos vêm da PSX Mega Pack.
 const PROP_SUPPLY := ["barrel", "barrel_b", "crate", "wood_crate", "cardboard"]
@@ -22,10 +23,8 @@ var machine_center := Vector2(1e12, 1e12)
 # Locais de lore e outras áreas protegidas: nada nasce em cima delas.
 var lore_centers: Array[Vector2] = []
 
-# Buraco do poço da caverna (mundo).
-var hole_enabled := false
-var hole_center := Vector2.ZERO
-var hole_radius := 5.6
+# Buracos dos poços das cavernas (mundo): `{center: Vector2, radius: float}`.
+var holes: Array[Dictionary] = []
 
 
 func _init(config: TerrainConfig, noise_field: NoiseField, world_state: WorldState) -> void:
@@ -57,7 +56,7 @@ func build(cx: int, cz: int) -> Dictionary:
 		for i in cells:
 			var wx := origin.x + (i + 0.5) * step
 			var wz := origin.y + (j + 0.5) * step
-			if hole_enabled and Vector2(wx, wz).distance_to(hole_center) < hole_radius:
+			if _near_hole(wx, wz, 0.0):
 				continue
 
 			var x0 := origin.x + i * step
@@ -146,11 +145,16 @@ func _build_items(cx: int, cz: int, origin: Vector2) -> Array:
 			if state.is_collected(key):
 				continue
 			var amount := 1
-			if field.hash01(idx, cx * 31 + cz, cfg.world_seed) > 0.82:
+			var item_id := SCRAP_ID
+			var roll := field.hash01(idx, cx * 37 + cz, cfg.world_seed + 11)
+			if roll > 0.66:
+				item_id = CELL_ID
+				amount = 2 if roll > 0.90 else 1
+			elif field.hash01(idx, cx * 31 + cz, cfg.world_seed) > 0.82:
 				amount = 2
 			result.append({
 				"key": key,
-				"id": SCRAP_ID,
+				"id": item_id,
 				"amount": amount,
 				"position": Vector3(wx, field.height_at(wx, wz) + 0.55, wz),
 			})
@@ -167,7 +171,7 @@ func _build_structures(cx: int, cz: int, origin: Vector2) -> Array:
 		var wz := origin.y + rng.randf_range(10.0, cfg.chunk_size - 10.0)
 		if Vector2(wx, wz).length() < 24.0:
 			continue
-		if hole_enabled and Vector2(wx, wz).distance_to(hole_center) < 24.0:
+		if _near_hole(wx, wz, 18.4):
 			continue
 		if _near_lore(wx, wz, 14.0):
 			continue
@@ -341,7 +345,7 @@ func _find_prop_center(origin: Vector2, rng: RandomNumberGenerator, items: Array
 
 func _prop_spot_clear(x: float, z: float, ground: float, items: Array,
 		structures: Array, placed: Array) -> bool:
-	if hole_enabled and Vector2(x, z).distance_to(hole_center) < hole_radius + 4.5:
+	if _near_hole(x, z, 4.5):
 		return false
 	if Vector2(x, z).distance_to(machine_center) < 15.0:
 		return false
@@ -373,6 +377,15 @@ func _prop_spot_clear(x: float, z: float, ground: float, items: Array,
 func _near_lore(x: float, z: float, radius: float) -> bool:
 	for center in lore_centers:
 		if Vector2(x, z).distance_to(center) < radius:
+			return true
+	return false
+
+
+## `extra` soma uma margem ao raio do poço; qualquer obstáculo nasce fora dele.
+func _near_hole(x: float, z: float, extra: float) -> bool:
+	for hole in holes:
+		var center: Vector2 = hole["center"]
+		if Vector2(x, z).distance_to(center) < float(hole["radius"]) + extra:
 			return true
 	return false
 
@@ -489,7 +502,7 @@ func _find_vegetation_spot(origin: Vector2, rng: RandomNumberGenerator, kind: St
 
 func _veg_spot_clear(x: float, z: float, ground: float, kind: String, slope_limit: float,
 		band_min: int, band_max: int, items: Array, structures: Array, props: Array) -> bool:
-	if hole_enabled and Vector2(x, z).distance_to(hole_center) < hole_radius + 5.0:
+	if _near_hole(x, z, 5.0):
 		return false
 	if Vector2(x, z).distance_to(machine_center) < 18.0:
 		return false

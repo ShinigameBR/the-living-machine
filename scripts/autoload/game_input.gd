@@ -20,6 +20,16 @@ func _ready() -> void:
 	_add("quick_save", [KEY_F5])
 	_add("quick_load", [KEY_F9])
 	_add("restart", [KEY_R])
+	_add_mouse("fire", MOUSE_BUTTON_LEFT)
+
+
+func _add_mouse(action: StringName, button: MouseButton) -> void:
+	if not InputMap.has_action(action):
+		InputMap.add_action(action)
+	var event := InputEventMouseButton.new()
+	event.button_index = button
+	if not InputMap.action_has_event(action, event):
+		InputMap.action_add_event(action, event)
 
 
 func _add(action: StringName, keys: Array) -> void:

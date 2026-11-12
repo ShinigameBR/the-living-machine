@@ -53,7 +53,7 @@ func _ready() -> void:
 	viewport.add_child(hud)
 	hud.bind(world)
 	hud.set_seed(_seed)
-	hud.set_flashlight(true)
+	hud.set_flashlight(false)
 
 	player.prompt_changed.connect(hud.set_prompt)
 	player.flashlight_changed.connect(hud.set_flashlight)
@@ -352,7 +352,7 @@ func _wait_frames(frames: int) -> void:
 
 
 ## Testa o fluxo jogável completo sem interação humana: nascer, coletar os
-## três núcleos, ativar a máquina, salvar/carregar e deslocar a origem.
+## seis núcleos, ativar a máquina, salvar/carregar e deslocar a origem.
 func _run_playtest() -> void:
 	game_state = GameState.PLAYING
 	hud.hide_overlay()
@@ -371,18 +371,64 @@ func _run_playtest() -> void:
 		world.field.height_at(player.global_position.x, player.global_position.z)
 	])
 	_playtest_check(player.global_position.y > world.water_y(), "spawn acima da água")
+	_playtest_check(not player.flashlight.visible, "lanterna começa desligada")
 	_playtest_check(player.flashlight.light_energy >= 7.5 and player.flashlight.spot_range >= 45.0,
 		"lanterna reforçada (energia %.1f, alcance %.0f m)" % [
 			player.flashlight.light_energy, player.flashlight.spot_range])
-	_playtest_check(world.chunks.chunks.size() == 9, "9 chunks carregados (%d)" % world.chunks.chunks.size())
+	_playtest_check(player.weapon != null and player.weapon.get_child_count() >= 4,
+		"aturdidor em primeira pessoa montado")
+	_playtest_check(world.state.inventory.count("celula") == GameWorld.START_CELLS,
+		"munição inicial de células (%d)" % world.state.inventory.count("celula"))
+	_playtest_check(world.cfg.load_radius == 2, "raio de carregamento = 2")
+	_playtest_check(world.chunks.chunks.size() == 25, "25 chunks carregados (%d)" % world.chunks.chunks.size())
 	var true_pos: Vector3 = player.global_position + world._origin_offset
 	var center_coord := Vector2i(
 		floori(true_pos.x / world.cfg.chunk_size),
 		floori(true_pos.z / world.cfg.chunk_size)
 	)
 	_playtest_check(world.chunks._grid_complete(center_coord), "grade de chunks completa")
+
+	print("[streaming de chunks]")
+	# Caminha em passos contínuos por vários chunks, atravessando o floating
+	# origin, e confirma que a grade de 25 chunks acompanha o jogador.
+	var stream_ok := true
+	var stream_detail := ""
+	var stream_shift := 0.0
+	var walk_true := player.global_position + world._origin_offset
+	var origin_start: Vector3 = world._origin_offset
+	for step in 44:
+		walk_true.x += world.cfg.chunk_size * 0.25
+		walk_true.z += world.cfg.chunk_size * 0.125
+		walk_true.y = world.field.height_at(walk_true.x, walk_true.z) + 1.0
+		player.teleport(world._to_local(walk_true))
+		await _wait_physics(4)
+		await _wait_frames(16)
+		stream_shift = maxf(stream_shift, (world._origin_offset - origin_start).length())
+		var expected := Vector2i(
+			floori(walk_true.x / world.cfg.chunk_size),
+			floori(walk_true.z / world.cfg.chunk_size)
+		)
+		var followed := world.chunks.current_coord == expected
+		var complete := world.chunks._grid_complete(expected)
+		if not followed or not complete:
+			stream_ok = false
+			stream_detail = "passo %d: esperado %s, atual %s, completo=%s" % [
+				step, expected, world.chunks.current_coord, complete]
+			break
+	# Volta ao spawn para o resto do playtest.
+	var spawn_back: Vector3 = world._spawn_position()
+	player.teleport(world._to_local(spawn_back))
+	world.chunks.warmup(spawn_back)
+	await _wait_physics(4)
+	_playtest_check(stream_ok,
+		"25 chunks acompanham o jogador em 44 passos (%s)" % stream_detail)
+	_playtest_check(stream_shift > 100.0,
+		"streaming atravessou o floating origin (%.0f m)" % stream_shift)
+
 	var initial_targets: Array[Dictionary] = world.navigation_targets()
-	_playtest_check(initial_targets.size() >= 5, "navegação lista máquina, caverna e 3 núcleos (%d)" % initial_targets.size())
+	_playtest_check(initial_targets.size() >= 10,
+		"navegação lista máquina, 3 cavernas e 6 núcleos (%d)" % initial_targets.size())
+	_playtest_check(world.caves.size() == 3, "3 cavernas planejadas (%d)" % world.caves.size())
 
 	print("[hud]")
 	var status_panel: Panel = hud._status_panel
@@ -403,18 +449,35 @@ func _run_playtest() -> void:
 	var nav: NavHUD = hud.nav
 	nav.set_focus(false)
 	nav._objective_peek = false
-	_playtest_check(not nav.reticle_visible(), "mira oculta sem alvo ou leitura de objetivo")
+	_playtest_check(nav.reticle_visible(), "mira do aturdidor visível em jogo")
 	nav.set_focus(true)
-	_playtest_check(nav.reticle_visible(), "mira aparece ao mirar uma interação")
+	_playtest_check(nav.reticle_visible(), "mira continua ao mirar uma interação")
 	nav.set_focus(false)
 	nav._objective_peek = true
 	_playtest_check(nav.reticle_visible(), "mira aparece durante a leitura de objetivo (Q)")
 	nav._objective_peek = false
+	var map_far := nav.map_origin_for(Vector3(480.0, 0.0, 320.0))
+	_playtest_check(map_far != nav.map_origin_for(Vector3.ZERO),
+		"mapa acompanha a posição do jogador")
+	_playtest_check(nav.map_span_for(Vector2.ZERO) >= 300.0, "mapa cobre os alvos distantes")
 
 	print("[inimigo e props importados]")
-	_playtest_check(world.seeker_count() >= 3, "seekers instanciados (%d)" % world.seeker_count())
+	_playtest_check(world.seeker_count() >= 6, "seekers instanciados (%d)" % world.seeker_count())
 	_playtest_check(world.surface_seeker() != null, "seeker de superfície existe")
 	_playtest_check(world.cave_seeker() != null, "seeker da caverna existe")
+	var cave_seekers := 0
+	for entry in world.caves:
+		for seeker_node in world._seekers:
+			if is_instance_valid(seeker_node) and seeker_node.cave_index == int(entry["index"]):
+				cave_seekers += 1
+	_playtest_check(cave_seekers == world.caves.size(),
+		"uma criatura por caverna (%d)" % cave_seekers)
+	var cave_lifts := 0
+	for entry in world.caves:
+		var lift: Node3D = entry.get("lift")
+		if lift != null and is_instance_valid(lift):
+			cave_lifts += 1
+	_playtest_check(cave_lifts == world.caves.size(), "elevador em cada caverna (%d)" % cave_lifts)
 	_playtest_check(world.seeker_active_count() == 0, "IA suspensa no playtest")
 	_playtest_check(world.seeker_danger_level() == 0.0, "sem perigo com IA suspensa")
 	var prefab_count := get_tree().get_nodes_in_group("prefab_props").size()
@@ -454,7 +517,7 @@ func _run_playtest() -> void:
 			veg_floating += 1
 			worst_veg = maxf(worst_veg, clearance)
 	_playtest_check(veg_nodes.size() >= 120,
-		"vegetação instanciada nos 9 chunks (%d)" % veg_nodes.size())
+		"vegetação instanciada nos 25 chunks (%d)" % veg_nodes.size())
 	var library_kinds := 0
 	for kind in ["tree_a", "tree_b", "bush", "fern", "rock_small", "rock_large"]:
 		if VegetationLibrary.has_kind(kind):
@@ -517,13 +580,39 @@ func _run_playtest() -> void:
 			"locomoção mantém uma animação ativa (%s)" % seeker.animation_name())
 		seeker.set_active(false)
 
+	print("[aturdidor]")
+	if seeker != null:
+		var cells_before: int = world.state.inventory.count("celula")
+		var shots := 0
+		var stunned := false
+		for attempt in 3:
+			var angle := TAU * float(attempt) / 3.0
+			var stand_true: Vector3 = seeker.home + Vector3(cos(angle) * 3.0, 0.0, sin(angle) * 3.0)
+			stand_true.y = world.field.height_at(stand_true.x, stand_true.z) + 0.5
+			player.teleport(world._to_local(stand_true))
+			await _wait_physics(3)
+			_aim(player, world._to_local(seeker.home) + Vector3(0.0, 1.25, 0.0))
+			await _wait_physics(2)
+			shots += 1
+			var fired: bool = world.fire_stun(player.camera.global_position,
+				-player.camera.global_transform.basis.z)
+			await _wait_physics(1)
+			if fired and seeker.is_stunned():
+				stunned = true
+				break
+		_playtest_check(stunned, "aturdidor atordoa o seeker sem matá-lo")
+		_playtest_check(world.state.inventory.count("celula") == cells_before - shots,
+			"cada disparo consome uma célula (%d/%d)" % [
+				cells_before - world.state.inventory.count("celula"), shots])
+
 	print("[suportes dos encaixes]")
 	var socket_supports := 0
-	for i in 3:
+	for i in WorldState.TOTAL_CORES:
 		var support := world._machine_node.get_node_or_null("SocketSupport_%d" % i)
 		if support != null and str(support.get_meta("fixture", "")) == "socket_support":
 			socket_supports += 1
-	_playtest_check(socket_supports == 3, "3 pedestais sob os encaixes (%d)" % socket_supports)
+	_playtest_check(socket_supports == WorldState.TOTAL_CORES,
+		"%d pedestais sob os encaixes (%d)" % [WorldState.TOTAL_CORES, socket_supports])
 
 	print("[núcleos]")
 	var cores: Array = []
@@ -531,8 +620,12 @@ func _run_playtest() -> void:
 		var core_node: Node3D = entry.get("node")
 		if core_node != null and is_instance_valid(core_node):
 			cores.append({"key": str(entry["key"]), "position": core_node.global_position})
-	_playtest_check(cores.size() == 3, "3 núcleos planejados")
+	_playtest_check(cores.size() == WorldState.TOTAL_CORES,
+		"%d núcleos planejados" % WorldState.TOTAL_CORES)
 	for core in cores:
+		# `core_node.global_position` já é a coordenada renderizada/local;
+		# convertê-la de novo subtrairia a origem duas vezes depois do
+		# floating origin.
 		var core_pos: Vector3 = core["position"]
 		player.teleport(core_pos + Vector3(0.0, -0.55, 0.0))
 		await _wait_physics(4)
@@ -540,18 +633,21 @@ func _run_playtest() -> void:
 		player.try_interact()
 		await _wait_physics(3)
 		_playtest_check(world.state.is_collected(str(core["key"])), "núcleo coletado: %s" % str(core["key"]))
-	_playtest_check(world.state.cores_collected == 3, "contador de núcleos = 3")
-	_playtest_check(world.state.inventory.count("nucleo") == 3, "3 núcleos no inventário")
+	_playtest_check(world.state.cores_collected == WorldState.TOTAL_CORES,
+		"contador de núcleos = %d" % WorldState.TOTAL_CORES)
+	_playtest_check(world.state.inventory.count("nucleo") == WorldState.TOTAL_CORES,
+		"%d núcleos no inventário" % WorldState.TOTAL_CORES)
 
 	print("[máquina e vitória]")
 	var machine_stand: Vector3 = world.machine_pos + Vector3(0.0, 0.0, 7.5)
 	machine_stand.y = world.field.height_at(machine_stand.x, machine_stand.z) + 0.4
-	player.teleport(machine_stand)
+	player.teleport(world._to_local(machine_stand))
 	await _wait_physics(5)
 	_face(player, world.machine_pos + Vector3(0.0, 2.0, 0.0))
 	player.try_interact()
 	await _wait_physics(3)
-	_playtest_check(game_state == GameState.WON, "máquina reativada com os 3 núcleos")
+	_playtest_check(game_state == GameState.WON,
+		"máquina reativada com os %d núcleos" % WorldState.TOTAL_CORES)
 
 	print("[save/load]")
 	world.save_game(false)
@@ -560,9 +656,9 @@ func _run_playtest() -> void:
 	_playtest_check(world.load_game(), "save carregado e mundo reconstruído")
 	await _wait_physics(5)
 	_playtest_check(world.state.world_seed == saved_seed, "semente restaurada")
-	_playtest_check(world.state.cores_collected == 3, "núcleos restaurados")
-	_playtest_check(world.state.inventory.count("nucleo") == 3, "inventário restaurado")
-	_playtest_check(world.chunks.chunks.size() == 9, "chunks recarregados após load")
+	_playtest_check(world.state.cores_collected == WorldState.TOTAL_CORES, "núcleos restaurados")
+	_playtest_check(world.state.inventory.count("nucleo") == WorldState.TOTAL_CORES, "inventário restaurado")
+	_playtest_check(world.chunks.chunks.size() == 25, "25 chunks recarregados após load")
 
 	print("[floating origin]")
 	var before: Vector3 = world._origin_offset
@@ -590,8 +686,8 @@ func _run_playtest() -> void:
 		seeker_after_shift.set_active(false)
 
 	print("[elevador após floating origin]")
-	var expected_surface: Vector3 = world._surface_exit_position()
-	world._use_lift()
+	var expected_surface: Vector3 = world._surface_exit_position(world.caves[0])
+	world._use_lift(0)
 	await _wait_physics(4)
 	var lift_true: Vector3 = player.global_position + world._origin_offset
 	_playtest_check(lift_true.distance_to(expected_surface) < 1.5, "elevador retorna à superfície correta")
@@ -612,19 +708,20 @@ func _run_playtest() -> void:
 		floori(expected_spawn.z / world.cfg.chunk_size)
 	)
 	_playtest_check(world.chunks._grid_complete(spawn_coord), "chunks do spawn reconstruídos")
-	_playtest_check(world.state.inventory.count("nucleo") == 3, "inventário preservado após respawn")
+	_playtest_check(world.state.inventory.count("nucleo") == WorldState.TOTAL_CORES, "inventário preservado após respawn")
 
 	print("[navegação e telas]")
 	var targets: Array[Dictionary] = world.navigation_targets()
-	_playtest_check(targets.size() >= 2, "alvos de navegação após coleta (%d)" % targets.size())
+	_playtest_check(targets.size() >= 4, "alvos de navegação após coleta (%d)" % targets.size())
 	var has_machine := false
-	var has_cave := false
+	var cave_entries := 0
 	for target in targets:
 		if str(target["kind"]) == "machine":
 			has_machine = true
 		elif str(target["kind"]) == "cave":
-			has_cave = true
-	_playtest_check(has_machine and has_cave, "máquina e caverna aparecem no mapa")
+			cave_entries += 1
+	_playtest_check(has_machine and cave_entries == world.caves.size(),
+		"máquina e %d cavernas aparecem no mapa" % cave_entries)
 	_playtest_check(not world.is_player_underground(), "jogador na superfície fora da caverna")
 	hud.show_title(world.state.world_seed, world.has_save())
 	_playtest_check(hud.menu.visible, "tela de título abre")
@@ -708,7 +805,7 @@ func _run_playtest() -> void:
 	var audio_ids := ["step_0", "step_1", "step_2", "step_water", "jump", "land", "splash",
 		"pickup", "core", "interact", "damage", "save", "load", "victory", "death",
 		"machine", "ui_move", "ui_select", "ui_back", "ui_deny",
-		"seeker_rumble", "seeker_alert", "seeker_hit"]
+		"seeker_rumble", "seeker_alert", "seeker_hit", "stun_shot", "stun_hit"]
 	var missing_audio := 0
 	for audio_id in audio_ids:
 		if not AudioDirector.has_stream(audio_id):

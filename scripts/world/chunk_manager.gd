@@ -62,8 +62,9 @@ func update_grid(true_player_pos: Vector3) -> void:
 func warmup(true_player_pos: Vector3) -> void:
 	update_grid(true_player_pos)
 	# No início, constrói tudo de uma vez para o jogador nunca nascer no vazio.
+	var limit := (cfg.load_radius * 2 + 1) * (cfg.load_radius * 2 + 1)
 	var guard := 0
-	while not pending.is_empty() and guard < 32:
+	while not pending.is_empty() and guard < limit:
 		var coord: Vector2i = pending.pop_front()
 		_build_chunk(coord)
 		guard += 1
@@ -83,10 +84,18 @@ func _refresh_grid(center: Vector2i) -> void:
 	var desired := {}
 	for dz in range(-radius, radius + 1):
 		for dx in range(-radius, radius + 1):
-			var coord := center + Vector2i(dx, dz)
-			desired[coord] = true
-			if not chunks.has(coord) and not pending.has(coord):
-				pending.append(coord)
+			desired[center + Vector2i(dx, dz)] = true
+
+	# Pedidos antigos (de uma posição anterior) não devem ser construídos:
+	# descartá-los evita gastar frames com chunks que já saíram da grade.
+	var fresh: Array[Vector2i] = []
+	for coord in pending:
+		if desired.has(coord) and not chunks.has(coord):
+			fresh.append(coord)
+	pending = fresh
+	for coord in desired.keys():
+		if not chunks.has(coord) and not pending.has(coord):
+			pending.append(coord)
 
 	for coord in chunks.keys():
 		if not desired.has(coord):
