@@ -348,6 +348,41 @@ func _wait_frames(frames: int) -> void:
 		await get_tree().process_frame
 
 
+## Ponto mais baixo da geometria visível (AABB de cada malha em espaço global).
+## Os testes de apoio usam a geometria real, não metadados, para pegar modelos
+## que ficaram sem `base_offset` ou com a origem fora da base.
+func _visual_bottom(node: Node3D) -> float:
+	var bottom := INF
+	var stack: Array[Node] = [node]
+	while not stack.is_empty():
+		var cur: Node = stack.pop_back()
+		if cur is MeshInstance3D and (cur as MeshInstance3D).mesh != null:
+			var mi := cur as MeshInstance3D
+			var box := mi.get_aabb()
+			for corner in 8:
+				var local := box.position + Vector3(
+					box.size.x if corner & 1 else 0.0,
+					box.size.y if corner & 2 else 0.0,
+					box.size.z if corner & 4 else 0.0)
+				bottom = minf(bottom, (mi.global_transform * local).y)
+		for child in cur.get_children():
+			stack.append(child)
+	return bottom
+
+
+## Maior altura de terreno sob a pegada do prop, em coordenadas verdadeiras
+## (o floating origin desloca x/z do que é renderizado, não do terreno).
+func _max_ground_under(node: Node3D, half: Vector2) -> float:
+	var true_pos := node.global_position + world._origin_offset
+	var highest := -INF
+	for gz in 5:
+		for gx in 5:
+			var sx := true_pos.x + (float(gx) / 4.0 - 0.5) * 2.0 * half.x
+			var sz := true_pos.z + (float(gz) / 4.0 - 0.5) * 2.0 * half.y
+			highest = maxf(highest, world.field.height_at(sx, sz))
+	return highest
+
+
 ## Testa o fluxo jogável completo sem interação humana: nascer, coletar os
 ## núcleos sorteados para a semente, ativar a máquina, salvar/carregar e
 ## deslocar a origem.
@@ -546,6 +581,59 @@ func _run_playtest() -> void:
 	_playtest_check(floating == 0,
 		"nenhum prop flutua sobre o terreno (pior %.2f m)" % worst_float)
 
+	# A checagem acima usa metadados do posicionamento. Esta mede a geometria
+	# visível de verdade: a base do modelo não pode ficar acima do ponto mais
+	# alto do terreno sob a pegada. Em coordenadas verdadeiras, porque o
+	# floating origin já deslocou o mundo renderizado.
+	var measured_float := 0
+	var worst_measured := 0.0
+	for node in grounded:
+		if not node is Node3D:
+			continue
+		var n := node as Node3D
+		var bottom := _visual_bottom(n)
+		if bottom == INF:
+			continue
+		var id := str(n.get_meta("asset_id", str(n.name).trim_prefix("Prop_")))
+		var half := AssetLibrary.footprint(id, 1.0)
+		var gap := bottom - _max_ground_under(n, half)
+		if gap > 0.05:
+			measured_float += 1
+			worst_measured = maxf(worst_measured, gap)
+	_playtest_check(measured_float == 0,
+		"geometria dos props assenta no terreno (pior %.2f m)" % worst_measured)
+
+	# Caixas de colisão: qualquer modelo sólido usado nos pools de chunk ou na
+	# arquitetura precisa de entrada em `AssetLibrary.COLLISION`. Sem ela,
+	# `spawn(..., collide=true)` simplesmente não cria corpo estático e o
+	# jogador atravessa o objeto.
+	var solid_ids := ["pillar", "wall", "barrel", "barrel_b", "crate", "wood_crate",
+		"cardboard", "pipe", "pipe_corner", "pipe_short", "concrete_block",
+		"planter", "cactus", "screen", "lamp", "wall_2", "wall_half", "window_1",
+		"window_2", "floor_1", "floor_2", "bed", "sofa", "chair", "table",
+		"coffee_table", "shelf", "cabinet", "wardrobe", "tv_table", "toilet"]
+	var missing_collision: Array[String] = []
+	for id in solid_ids:
+		if AssetLibrary.collision_size(id) == Vector3.ZERO:
+			missing_collision.append(id)
+	_playtest_check(missing_collision.is_empty(),
+		"props sólidos têm caixa de colisão (%s)" % ", ".join(missing_collision))
+
+	var chunk_props := 0
+	var chunk_bodies := 0
+	for node in get_tree().get_nodes_in_group("prefab_props"):
+		var parent := node.get_parent()
+		if parent == null or not str(parent.name).begins_with("Chunk_"):
+			continue
+		var id := str(node.get_meta("asset_id", str(node.name).trim_prefix("Prop_")))
+		if not solid_ids.has(id):
+			continue
+		chunk_props += 1
+		if parent.get_node_or_null("PropBody_%s" % id) != null:
+			chunk_bodies += 1
+	_playtest_check(chunk_props > 0 and chunk_bodies == chunk_props,
+		"props de chunk têm corpo estático (%d/%d)" % [chunk_bodies, chunk_props])
+
 	print("[estruturas]")
 	_playtest_check(world.structures.size() == 4,
 		"4 estruturas planejadas (%d)" % world.structures.size())
@@ -563,6 +651,53 @@ func _run_playtest() -> void:
 	_playtest_check(structure_modules > 60,
 		"módulos arquitetônicos no mundo (%d)" % structure_modules)
 	_playtest_check(ramps == 1, "prédio de dois pavimentos tem rampa (%d)" % ramps)
+
+	# Módulos de térreo (paredes, pisos, portas e escada) precisam nascer na
+	# base da estrutura. Andares superiores e telhados são elevados de propósito.
+	const GROUND_MODULES := ["floor_1", "floor_2", "wall_2", "wall_half",
+		"window_1", "window_2", "doorway_2", "stairs_wood"]
+	var module_float := 0
+	var worst_module := 0.0
+	for node in get_tree().get_nodes_in_group("structures"):
+		if not node is Node3D:
+			continue
+		var n := node as Node3D
+		var id := str(n.get_meta("asset_id", str(n.name).trim_prefix("Prop_")))
+		if not GROUND_MODULES.has(id):
+			continue
+		var parent := n.get_parent()
+		if parent == null or not parent is Node3D:
+			continue
+		var base_y := (parent as Node3D).global_position.y
+		var bottom := _visual_bottom(n)
+		if bottom == INF or bottom > base_y + 0.9:
+			continue
+		var gap := bottom - base_y
+		if gap > 0.12:
+			module_float += 1
+			worst_module = maxf(worst_module, gap)
+	_playtest_check(module_float == 0,
+		"módulos de térreo assentam na estrutura (pior %.2f m)" % worst_module)
+
+	print("[base da máquina]")
+	var slab_min := INF
+	var slab_max := -INF
+	for gz in 5:
+		for gx in 5:
+			var sx := world.machine_pos.x + (float(gx) / 4.0 - 0.5) * 11.0
+			var sz := world.machine_pos.z + (float(gz) / 4.0 - 0.5) * 11.0
+			var h := world.field.height_at(sx, sz)
+			slab_min = minf(slab_min, h)
+			slab_max = maxf(slab_max, h)
+	_playtest_check(slab_max - slab_min <= 0.20 and absf(slab_max - world.machine_pos.y) <= 0.20,
+		"terreno achatado sob a laje da máquina (variação %.2f m)" % (slab_max - slab_min))
+	var structure_base_gap := 0.0
+	for entry in world.structures:
+		var center: Vector2 = entry["center"]
+		structure_base_gap = maxf(structure_base_gap,
+			absf(world.field.height_at(center.x, center.y) - float(entry["height"])))
+	_playtest_check(structure_base_gap <= 0.01,
+		"estruturas assentadas no terreno achatado (%.2f m)" % structure_base_gap)
 
 	print("[vegetação]")
 	var veg_nodes: Array[Node] = get_tree().get_nodes_in_group("vegetation")

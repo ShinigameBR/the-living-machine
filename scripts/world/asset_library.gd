@@ -148,7 +148,9 @@ const SCALE := {
 const PICKUP_VARIANTS := ["circuit", "multitool", "medkit", "flashlight", "battery", "cassette", "pills", "canned"]
 
 ## Caixas de colisão aproximadas, já na escala final de `SCALE`. Props que não
-## aparecem aqui são decorativos (vigas, passarelas, lâmpadas, arcos).
+## aparecem aqui são decorativos (vigas, passarelas, arcos, escadas e portas,
+## que recebem colisão própria). Todo modelo sólido dos pools de chunk precisa
+## de entrada: sem ela o jogador atravessa o prop.
 const COLLISION := {
 	"pillar": Vector3(1.56, 9.0, 1.56),
 	"wall": Vector3(7.31, 5.4, 0.22),
@@ -160,7 +162,11 @@ const COLLISION := {
 	"pipe": Vector3(0.29, 3.30, 0.29),
 	"pipe_corner": Vector3(0.86, 0.86, 0.52),
 	"pipe_short": Vector3(0.47, 2.16, 0.47),
+	"concrete_block": Vector3(1.16, 0.57, 0.59),
 	"planter": Vector3(0.92, 0.83, 0.92),
+	"cactus": Vector3(0.72, 1.08, 0.72),
+	"screen": Vector3(1.17, 0.81, 1.01),
+	"lamp": Vector3(1.50, 0.68, 0.26),
 	"wall_2": Vector3(4.06, 3.0, 0.26),
 	"wall_half": Vector3(2.09, 3.0, 0.30),
 	"floor_1": Vector3(4.04, 0.05, 4.04),
@@ -284,6 +290,7 @@ static func spawn(parent: Node3D, id: String, pos: Vector3, rot_y: float,
 			node.scale = scale
 	node.set_meta("grounded_y", pos.y)
 	node.set_meta("visual_base_y", pos.y - base_offset(id, scale_mult))
+	node.set_meta("asset_id", id)
 	parent.add_child(node)
 	if group != "":
 		node.add_to_group(group)

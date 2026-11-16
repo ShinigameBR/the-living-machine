@@ -200,8 +200,17 @@ func _plan(seed_value: int) -> void:
 	cfg.world_seed = seed_value
 	field = NoiseField.new(cfg)
 
-	# 1. Posição da máquina (perto da origem, em terra firme).
+	# 1. Posição da máquina (perto da origem, em terra firme). A laje mede
+	# 11 x 11 m e o pórtico chega a 9 m do centro: achatar o terreno sob todo o
+	# conjunto evita que as bordas da laje flutuem em encostas.
 	machine_pos = _find_ground_near(Vector2.ZERO, 6.0, 46.0, 0)
+	var machine_flat := field.height_norm(machine_pos.x, machine_pos.z)
+	field.flatten_areas.append({
+		"center": Vector2(machine_pos.x, machine_pos.z),
+		"radius": 14.0,
+		"height_norm": machine_flat,
+	})
+	machine_pos.y = field.height_at(machine_pos.x, machine_pos.z)
 
 	# 2. Cavernas: uma perto do spawn e duas progressivamente mais distantes.
 	caves.clear()
@@ -1548,7 +1557,7 @@ class BuildNodes:
 			var x: float = base.x + spec.x
 			var z: float = base.z + spec.y
 			var id := "planter" if spec.x < 0.0 or spec.y > 2.2 else "cactus"
-			_grounded(id, x, z, float(int(x * 3.0) % 7), 1.0, false)
+			_grounded(id, x, z, float(int(x * 3.0) % 7), 1.0, true)
 
 		# Passarela elevada atrás da máquina, com apoios que alcançam o chão.
 		var cat_x := base.x
@@ -1830,7 +1839,7 @@ class BuildNodes:
 		_place(parent, "floor_2", 2.0, 1.5, 0.05, 0.12, 1.0, false)
 		_wall(parent, -2.0, 2.0, 0.0, 0.06, "wall_2")
 		_wall(parent, 2.0, -2.0, 0.0, PI * 0.5 + 0.08, "wall_half")
-		_wall(parent, 2.0, 2.0, 0.25, PI * 0.5 - 0.12, "wall_2")
+		_wall(parent, 2.0, 2.0, 0.0, PI * 0.5 - 0.12, "wall_2")
 		_wall(parent, -3.0, -2.0, 0.0, 0.2, "window_2")
 		_place(parent, "concrete_block", 2.0, 2.0, 0.0, 0.4, 1.0, true)
 		_place(parent, "crate", 0.8, 0.2, 0.0, 0.4, 1.0, true)

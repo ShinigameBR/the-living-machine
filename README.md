@@ -195,7 +195,7 @@ Arquivo: `user://the_living_machine_save.json` (`%APPDATA%\Godot\app_userdata\Th
 - Post-process do mundo aplicado somente ao `SubViewportContainer`: **dithering ordenado Bayer 4×4**, quantização em 28 níveis, vinheta, ruído e scanlines discretas.
 - Vertex snapping nos shaders de terreno, concreto, item e vegetação.
 - Terreno, água, céu e efeitos continuam sem texturas de imagem: granulação, ferrugem, musgo, juntas de concreto e ondas são procedurais. Os props importados usam as texturas originais dos pacotes, com filtro *nearest* e sem compressão para manter o look PSX.
-- **Assentamento no terreno:** cada prop amostra a pegada inteira, apoia a base no ponto mais baixo com leve enterramento e inclina o visual parcialmente para acompanhar o declive. A colisão permanece em pé; ruínas grandes já usam sapata enterrada.
+- **Assentamento e colisão:** cada prop amostra a pegada inteira, apoia a base no ponto mais baixo com leve enterramento e inclina o visual parcialmente para acompanhar o declive. A colisão permanece em pé e cobre **todos os props sólidos dos pools** (blocos de concreto, cactos, monitores e lâmpadas inclusive). A laje da máquina achata 14 m de terreno ao redor para não flutuar em encostas; casas, prédio e ruína já usam sapata/achatamento próprios.
 - Inspiração nos shaders públicos de PS1/PSX e no post PSX/CRT de [godotshaders.com](https://godotshaders.com/), reescritos para este projeto.
 
 ### 9. Ciclo dia/noite e céu procedural
@@ -319,7 +319,7 @@ godot --headless --path . -- --selftest
 godot --headless --path . -- --playtest
 ```
 
-Resultado atual: **SELFTEST: OK (0 falhas)** e **PLAYTEST: OK (0 falhas)**. O playtest também confere 740 instâncias de vegetação nos 25 chunks com as seis silhuetas, os 5 registros de lore, as 8 animações do seeker, 7 seekers (4 de superfície + 1 por caverna), 3 cavernas, um pedestal sob cada encaixe da máquina (o total é sorteado pela semente), 4 construções (124 módulos, 1 rampa) e o ciclo de coletar a pistola/atirar/gastar munição.
+Resultado atual: **SELFTEST: OK (0 falhas)** e **PLAYTEST: OK (0 falhas)**. O playtest também confere 740 instâncias de vegetação nos 25 chunks com as seis silhuetas, os 5 registros de lore, as 8 animações do seeker, 7 seekers (4 de superfície + 1 por caverna), 3 cavernas, um pedestal sob cada encaixe da máquina (o total é sorteado pela semente), 4 construções (124 módulos, 1 rampa), a laje da máquina e os módulos de térreo assentados (medindo a geometria real, pior folga 0,00 m), todos os props sólidos com caixa de colisão e 87 corpos estáticos nos chunks, além do ciclo de coletar a pistola/atirar/gastar munição.
 
 Screenshots (gerados com o jogo em execução):
 
