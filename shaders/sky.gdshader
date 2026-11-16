@@ -40,7 +40,7 @@ vec3 star_layer(vec3 dir, float density) {
 	float rnd = hash21(cell);
 	float gate = step(1.0 - density * 0.11, rnd);
 	float core = smoothstep(0.16, 0.02, length(local));
-	float twinkle = 0.55 + 0.45 * sin(TIME * 1.7 + rnd * 41.0);
+	float twinkle = 0.72 + 0.28 * sin(TIME * 1.1 + rnd * 41.0);
 	// Algumas estrelas maiores e coloridas.
 	float bigness = step(0.992, rnd);
 	vec3 tint = mix(vec3(0.72, 0.80, 1.0), vec3(1.0, 0.83, 0.62), hash21(cell + 9.1));

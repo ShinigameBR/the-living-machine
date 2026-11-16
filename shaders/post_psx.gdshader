@@ -28,8 +28,9 @@ void fragment() {
 	col += (threshold - 0.5) * dither_strength / color_levels;
 	col = floor(col * color_levels + 0.5) / color_levels;
 
-	// ruído estático ancorado aos pixels internos
-	float g = fract(sin(dot(source_px + TIME * 60.0, vec2(12.9898, 78.233))) * 43758.5453);
+	// Ruído fixo por pixel. Antes ele andava com o tempo e a tela inteira
+	// cintilava; agora acompanha a grade interna e some quando o pixel muda.
+	float g = fract(sin(dot(source_px, vec2(12.9898, 78.233))) * 43758.5453);
 	col += (g - 0.5) * grain_strength;
 
 	// vinheta

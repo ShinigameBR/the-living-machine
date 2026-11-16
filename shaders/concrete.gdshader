@@ -1,10 +1,10 @@
 // Concreto / estruturas: granulação procedural, marcas verticais de ferrugem
 // e musgo no topo. Usado por pilares e paredes da megastrutura.
 shader_type spatial;
-render_mode cull_disabled, diffuse_lambert, specular_disabled, vertex_lighting;
+render_mode cull_disabled, diffuse_lambert, specular_disabled;
 
 uniform vec2 jitter_resolution = vec2(240.0, 135.0);
-uniform float jitter_amount : hint_range(0.0, 1.0) = 0.25;
+uniform float jitter_amount : hint_range(0.0, 1.0) = 0.14;
 uniform vec4 tint : source_color = vec4(0.55, 0.55, 0.52, 1.0);
 uniform float grime : hint_range(0.0, 1.0) = 0.6;
 uniform float moss : hint_range(0.0, 1.0) = 0.45;

@@ -8,16 +8,20 @@ extends RefCounted
 const FOLIAGE := Color(0.115, 0.205, 0.105)
 const FOLIAGE_DARK := Color(0.075, 0.145, 0.075)
 const FOLIAGE_MOSS := Color(0.160, 0.245, 0.125)
+const FOLIAGE_LIGHT := Color(0.190, 0.290, 0.140)
 const BARK := Color(0.185, 0.160, 0.125)
 const DEAD_WOOD := Color(0.235, 0.215, 0.180)
 const STONE := Color(0.335, 0.330, 0.305)
 const MOSS_STONE := Color(0.155, 0.230, 0.120)
+const MUSHROOM_CAP := Color(0.560, 0.315, 0.185)
+const MUSHROOM_STEM := Color(0.520, 0.485, 0.390)
 
 static var _cache: Dictionary = {}
 
 
 static func has_kind(kind: String) -> bool:
-	return kind in ["tree_a", "tree_b", "bush", "fern", "rock_small", "rock_large"]
+	return kind in ["tree_a", "tree_b", "bush", "fern", "rock_small", "rock_large",
+		"stump", "log", "mushroom"]
 
 
 static func mesh(kind: String) -> Mesh:
@@ -37,6 +41,12 @@ static func mesh(kind: String) -> Mesh:
 			built = _make_rock(0.62, 0.42, 0.52, 0.24, 0.55, 17)
 		"rock_large":
 			built = _make_rock(1.22, 0.78, 1.02, 0.30, 0.72, 41)
+		"stump":
+			built = _make_stump()
+		"log":
+			built = _make_log()
+		"mushroom":
+			built = _make_mushrooms()
 		_:
 			push_warning("Vegetação desconhecida: %s" % kind)
 			built = ArrayMesh.new()
@@ -48,17 +58,23 @@ static func mesh(kind: String) -> Mesh:
 static func height(kind: String) -> float:
 	match kind:
 		"tree_a":
-			return 6.1
+			return 7.2
 		"tree_b":
-			return 5.6
+			return 6.5
 		"bush":
-			return 1.15
+			return 1.35
 		"fern":
-			return 0.9
+			return 1.0
 		"rock_small":
 			return 0.75
 		"rock_large":
 			return 1.5
+		"stump":
+			return 1.1
+		"log":
+			return 0.62
+		"mushroom":
+			return 0.46
 	return 1.0
 
 
@@ -71,6 +87,8 @@ static func collision_radius(kind: String) -> float:
 			return 0.40
 		"rock_large":
 			return 0.95
+		"stump":
+			return 0.32
 	return 0.0
 
 
@@ -78,13 +96,42 @@ static func _make_tree_a() -> ArrayMesh:
 	var v := PackedVector3Array()
 	var n := PackedVector3Array()
 	var c := PackedColorArray()
-	# Raízes e tronco.
-	_add_prism(v, n, c, 0.0, 0.0, -0.55, 0.65, 0.48, 0.24, 6, BARK, 0.0, 3)
-	_add_prism(v, n, c, 0.0, 0.0, 0.45, 3.35, 0.23, 0.15, 6, BARK, 0.0, 7)
-	# Três camadas de copa, cada uma com uma leve irregularidade.
-	_add_prism(v, n, c, 0.02, -0.04, 2.15, 3.85, 1.72, 1.06, 7, FOLIAGE_DARK, 1.0, 11)
-	_add_prism(v, n, c, -0.08, 0.06, 3.05, 4.85, 1.34, 0.62, 7, FOLIAGE, 1.0, 13)
-	_add_prism(v, n, c, 0.07, -0.03, 4.15, 6.05, 0.92, 0.02, 7, FOLIAGE_MOSS, 1.0, 17)
+	# Raízes abertas e tronco em dois segmentos, levemente deslocados para
+	# perder a silhueta de cone de natal.
+	for i in 4:
+		var ang := TAU * float(i) / 4.0 + 0.37
+		_add_limb(v, n, c, Vector3(0.0, 0.62, 0.0),
+			Vector3(cos(ang) * (0.72 + 0.10 * float(i % 2)), 0.10,
+				sin(ang) * (0.72 + 0.10 * float(i % 2))),
+			0.20, 0.025, 5, BARK)
+	_add_prism(v, n, c, 0.0, 0.0, -0.30, 2.25, 0.34, 0.245, 6, BARK, 0.0, 3)
+	_add_prism(v, n, c, 0.09, 0.04, 2.15, 4.15, 0.245, 0.145, 6, BARK, 0.0, 5)
+
+	# Galhos que sustentam as bolhas da copa. A copa é larga e em camadas,
+	# com tons diferentes, em vez de três anéis empilhados.
+	var tips := [
+		Vector3(1.55, 5.25, 0.30), Vector3(-1.45, 5.40, -0.28),
+		Vector3(0.55, 5.75, 1.30), Vector3(-0.42, 5.80, -1.22),
+		Vector3(0.12, 6.30, -0.10),
+	]
+	for tip in tips:
+		_add_limb(v, n, c, Vector3(0.08, 3.65, 0.02), tip, 0.145, 0.045, 5, BARK)
+
+	var canopy := [
+		[Vector3(-1.15, 4.72, -0.10), Vector3(1.05, 0.66, 0.95), FOLIAGE_DARK],
+		[Vector3(1.18, 4.82, 0.18), Vector3(1.10, 0.70, 1.00), FOLIAGE_DARK],
+		[Vector3(0.05, 5.15, 0.75), Vector3(1.15, 0.78, 1.02), FOLIAGE],
+		[Vector3(-0.55, 5.35, -0.72), Vector3(1.08, 0.76, 0.92), FOLIAGE],
+		[Vector3(1.62, 5.62, 0.32), Vector3(0.98, 0.67, 0.88), FOLIAGE],
+		[Vector3(-1.52, 5.70, -0.26), Vector3(0.94, 0.64, 0.86), FOLIAGE_MOSS],
+		[Vector3(0.15, 5.92, -0.62), Vector3(1.22, 0.80, 1.02), FOLIAGE_MOSS],
+		[Vector3(-0.18, 6.42, 0.22), Vector3(0.92, 0.66, 0.84), FOLIAGE_LIGHT],
+	]
+	for blob in canopy:
+		var center: Vector3 = blob[0]
+		var radius: Vector3 = blob[1]
+		var col: Color = blob[2]
+		_add_blob(v, n, c, center, radius, 0.20, col, 1.0, 11 + int(center.x * 7.0))
 	return _finish(v, n, c)
 
 
@@ -92,15 +139,39 @@ static func _make_tree_b() -> ArrayMesh:
 	var v := PackedVector3Array()
 	var n := PackedVector3Array()
 	var c := PackedColorArray()
-	_add_prism(v, n, c, 0.0, 0.0, -0.55, 0.55, 0.44, 0.22, 6, BARK, 0.0, 21)
-	_add_prism(v, n, c, 0.0, 0.0, 0.35, 5.35, 0.20, 0.055, 5, DEAD_WOOD, 0.0, 23)
-	# Galhos secos, sem folhagem, para contrastar com as árvores vivas.
-	_add_limb(v, n, c, Vector3(0.0, 2.7, 0.0), Vector3(1.35, 3.65, 0.35), 0.12, 0.035, 4, DEAD_WOOD)
-	_add_limb(v, n, c, Vector3(0.05, 3.35, 0.0), Vector3(-1.20, 4.15, -0.40), 0.10, 0.03, 4, DEAD_WOOD)
-	_add_limb(v, n, c, Vector3(-0.02, 4.15, 0.0), Vector3(0.85, 5.05, 0.55), 0.08, 0.025, 4, DEAD_WOOD)
-	_add_limb(v, n, c, Vector3(0.02, 4.55, 0.0), Vector3(-0.75, 5.25, 0.30), 0.06, 0.02, 4, DEAD_WOOD)
-	# Um tufo de musgo no alto, lembrando que a mata está retomando tudo.
-	_add_blob(v, n, c, Vector3(0.02, 5.30, 0.0), Vector3(0.22, 0.16, 0.20), 0.25, FOLIAGE_MOSS, 1.0, 29)
+	for i in 4:
+		var ang := TAU * float(i) / 4.0 + 0.18
+		_add_limb(v, n, c, Vector3(0.0, 0.52, 0.0),
+			Vector3(cos(ang) * 0.60, 0.08, sin(ang) * 0.60),
+			0.16, 0.02, 5, DEAD_WOOD)
+	_add_prism(v, n, c, 0.0, 0.0, -0.25, 2.35, 0.30, 0.215, 6, BARK, 0.0, 21)
+	_add_prism(v, n, c, -0.05, 0.02, 2.25, 4.95, 0.215, 0.10, 6, DEAD_WOOD, 0.0, 23)
+
+	# Galhos secos com bifurcações: a árvore morta tem que ler como uma
+	# gavinha quebrada, não como um poste com três varetas.
+	var forks := [
+		[Vector3(0.05, 2.75, 0.0), Vector3(1.45, 3.95, 0.42)],
+		[Vector3(1.10, 3.72, 0.30), Vector3(1.92, 4.58, 0.88)],
+		[Vector3(-0.02, 3.30, 0.0), Vector3(-1.35, 4.42, -0.46)],
+		[Vector3(-0.98, 4.12, -0.34), Vector3(-1.82, 4.86, -1.02)],
+		[Vector3(-0.06, 3.95, 0.0), Vector3(0.72, 5.14, 0.58)],
+		[Vector3(0.52, 4.82, 0.42), Vector3(1.16, 5.62, 0.16)],
+		[Vector3(0.0, 4.55, 0.0), Vector3(-0.62, 5.48, 0.34)],
+	]
+	for branch in forks:
+		var from: Vector3 = branch[0]
+		var to: Vector3 = branch[1]
+		_add_limb(v, n, c, from, to, 0.105, 0.022, 5, DEAD_WOOD)
+	_add_limb(v, n, c, Vector3(0.02, 4.92, 0.0), Vector3(0.32, 5.92, -0.12),
+		0.075, 0.012, 4, DEAD_WOOD)
+	_add_limb(v, n, c, Vector3(-0.02, 4.92, 0.0), Vector3(-0.48, 5.72, 0.40),
+		0.060, 0.010, 4, DEAD_WOOD)
+
+	# Musgo agarrado ao tronco e ao galho mais alto.
+	_add_blob(v, n, c, Vector3(0.02, 5.02, 0.0), Vector3(0.24, 0.12, 0.20),
+		0.28, FOLIAGE_MOSS, 1.0, 29)
+	_add_blob(v, n, c, Vector3(-0.10, 0.72, 0.05), Vector3(0.34, 0.22, 0.28),
+		0.30, FOLIAGE_MOSS, 0.8, 31)
 	return _finish(v, n, c)
 
 
@@ -108,10 +179,16 @@ static func _make_bush() -> ArrayMesh:
 	var v := PackedVector3Array()
 	var n := PackedVector3Array()
 	var c := PackedColorArray()
-	_add_prism(v, n, c, 0.0, 0.0, -0.20, 0.55, 0.17, 0.10, 5, BARK, 0.0, 31)
-	_add_blob(v, n, c, Vector3(0.22, 0.58, 0.02), Vector3(0.58, 0.48, 0.52), 0.20, FOLIAGE, 1.0, 33)
-	_add_blob(v, n, c, Vector3(-0.32, 0.48, 0.10), Vector3(0.50, 0.42, 0.48), 0.22, FOLIAGE_DARK, 1.0, 37)
-	_add_blob(v, n, c, Vector3(0.03, 0.78, -0.26), Vector3(0.44, 0.36, 0.40), 0.24, FOLIAGE_MOSS, 1.0, 41)
+	_add_prism(v, n, c, 0.0, 0.0, -0.22, 0.52, 0.15, 0.09, 5, BARK, 0.0, 31)
+	var lobes := [
+		[Vector3(0.28, 0.62, 0.02), Vector3(0.55, 0.44, 0.50), FOLIAGE, 33],
+		[Vector3(-0.34, 0.52, 0.10), Vector3(0.48, 0.40, 0.45), FOLIAGE_DARK, 37],
+		[Vector3(0.02, 0.86, -0.25), Vector3(0.42, 0.34, 0.38), FOLIAGE_MOSS, 41],
+		[Vector3(-0.18, 0.80, 0.30), Vector3(0.38, 0.31, 0.35), FOLIAGE_LIGHT, 43],
+		[Vector3(0.42, 0.42, -0.34), Vector3(0.35, 0.28, 0.32), FOLIAGE_DARK, 47],
+	]
+	for lobe in lobes:
+		_add_blob(v, n, c, lobe[0], lobe[1], 0.24, lobe[2], 1.0, int(lobe[3]))
 	return _finish(v, n, c)
 
 
@@ -119,22 +196,87 @@ static func _make_fern() -> ArrayMesh:
 	var v := PackedVector3Array()
 	var n := PackedVector3Array()
 	var c := PackedColorArray()
-	var center := Vector3(0.0, 0.18, 0.0)
-	for i in 7:
-		var ang := TAU * float(i) / 7.0 + 0.21
+	var center := Vector3(0.0, 0.20, 0.0)
+	var fronds := 9
+	for i in fronds:
+		var ang := TAU * float(i) / float(fronds) + 0.17
 		var dir := Vector3(cos(ang), 0.0, sin(ang))
 		var side := Vector3(-sin(ang), 0.0, cos(ang))
-		var p0 := dir * 0.03 + Vector3.UP * 0.02
-		var p1 := dir * 0.38 + Vector3.UP * 0.52
-		var p2 := dir * 0.78 + Vector3.UP * 0.42
-		var p3 := dir * 1.02 + Vector3.UP * 0.08
-		var w0 := 0.025
-		var w1 := 0.13
-		var w2 := 0.09
-		var leaf_a := FOLIAGE.lerp(FOLIAGE_MOSS, float(i % 3) * 0.18)
-		_add_quad(v, n, c, p0 - side * w0, p0 + side * w0, p1 + side * w1, p1 - side * w1, leaf_a, 1.0, center)
-		_add_quad(v, n, c, p1 - side * w1, p1 + side * w1, p2 + side * w2, p2 - side * w2, leaf_a, 1.0, center)
-		_add_tri(v, n, c, p2 - side * w2, p2 + side * w2, p3, leaf_a * 0.92, 1.0, center)
+		var lean := 0.82 + 0.20 * _hash01(i, 53, 2)
+		var p0 := dir * 0.02 + Vector3.UP * 0.03
+		var p1 := dir * (0.32 * lean) + Vector3.UP * (0.52 + 0.16 * _hash01(i, 59, 3))
+		var p2 := dir * (0.68 * lean) + Vector3.UP * (0.45 + 0.10 * _hash01(i, 61, 5))
+		var p3 := dir * (1.02 * lean) + Vector3.UP * 0.10
+		var w0 := 0.022
+		var w1 := 0.115 + 0.03 * _hash01(i, 67, 7)
+		var w2 := 0.075
+		var leaf_a := FOLIAGE.lerp(FOLIAGE_MOSS, float(i % 3) * 0.20)
+		var leaf_b := leaf_a.lerp(FOLIAGE_LIGHT, 0.28)
+		_add_quad(v, n, c, p0 - side * w0, p0 + side * w0,
+			p1 + side * w1, p1 - side * w1, leaf_a, 1.0, center)
+		_add_quad(v, n, c, p1 - side * w1, p1 + side * w1,
+			p2 + side * w2, p2 - side * w2, leaf_b, 1.0, center)
+		_add_tri(v, n, c, p2 - side * w2, p2 + side * w2, p3,
+			leaf_a * 0.92, 1.0, center)
+	return _finish(v, n, c)
+
+
+static func _make_stump() -> ArrayMesh:
+	var v := PackedVector3Array()
+	var n := PackedVector3Array()
+	var c := PackedColorArray()
+	for i in 3:
+		var ang := TAU * float(i) / 3.0 + 0.40
+		_add_limb(v, n, c, Vector3(0.0, 0.48, 0.0),
+			Vector3(cos(ang) * 0.72, 0.04, sin(ang) * 0.72),
+			0.14, 0.020, 5, BARK)
+	_add_prism(v, n, c, 0.0, 0.0, -0.22, 0.78, 0.31, 0.255, 6, BARK, 0.0, 71)
+	_add_limb(v, n, c, Vector3(0.12, 0.55, 0.06), Vector3(0.58, 0.98, 0.20),
+		0.10, 0.026, 5, DEAD_WOOD)
+	_add_blob(v, n, c, Vector3(0.0, 0.80, 0.0), Vector3(0.29, 0.07, 0.26),
+		0.18, MOSS_STONE, 0.25, 73)
+	return _finish(v, n, c)
+
+
+static func _make_log() -> ArrayMesh:
+	var v := PackedVector3Array()
+	var n := PackedVector3Array()
+	var c := PackedColorArray()
+	_add_limb(v, n, c, Vector3(-1.32, 0.23, 0.0), Vector3(1.32, 0.23, 0.0),
+		0.23, 0.20, 7, BARK)
+	# Tampas nas pontas para o tronco não parecer oco.
+	_add_blob(v, n, c, Vector3(-1.33, 0.23, 0.0), Vector3(0.06, 0.22, 0.22),
+		0.12, DEAD_WOOD, 0.0, 77)
+	_add_blob(v, n, c, Vector3(1.33, 0.23, 0.0), Vector3(0.06, 0.20, 0.20),
+		0.12, DEAD_WOOD, 0.0, 79)
+	_add_limb(v, n, c, Vector3(0.45, 0.34, 0.0), Vector3(0.58, 0.86, 0.18),
+		0.075, 0.018, 4, DEAD_WOOD)
+	_add_limb(v, n, c, Vector3(-0.42, 0.32, 0.0), Vector3(-0.62, 0.74, -0.20),
+		0.060, 0.014, 4, DEAD_WOOD)
+	_add_blob(v, n, c, Vector3(-0.15, 0.44, 0.0), Vector3(0.92, 0.07, 0.16),
+		0.22, MOSS_STONE, 0.0, 83)
+	return _finish(v, n, c)
+
+
+static func _make_mushrooms() -> ArrayMesh:
+	var v := PackedVector3Array()
+	var n := PackedVector3Array()
+	var c := PackedColorArray()
+	var spots := [
+		[Vector3(0.0, 0.0, 0.0), 1.0],
+		[Vector3(0.22, 0.0, 0.10), 0.72],
+		[Vector3(-0.18, 0.0, 0.16), 0.58],
+	]
+	for i in spots.size():
+		var spot: Vector3 = spots[i][0]
+		var mult: float = spots[i][1]
+		var stem_h := 0.26 * mult + 0.08
+		_add_prism(v, n, c, spot.x, spot.z, 0.0, stem_h,
+			0.045 * mult + 0.015, 0.035 * mult + 0.012, 5, MUSHROOM_STEM,
+			0.0, 87 + i)
+		_add_blob(v, n, c, Vector3(spot.x, stem_h + 0.015, spot.z),
+			Vector3(0.15 * mult + 0.04, 0.055 * mult + 0.025, 0.15 * mult + 0.04),
+			0.16, MUSHROOM_CAP, 0.0, 91 + i)
 	return _finish(v, n, c)
 
 

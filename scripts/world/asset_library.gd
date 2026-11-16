@@ -240,6 +240,13 @@ const BASE_OFFSET := {
 	"toilet": 0.23,
 }
 
+## Centro horizontal do corpo de alguns modelos em relação à origem (já na
+## escala final). O monitor tem a origem no fundo, à esquerda da carcaça: sem
+## descontar esse deslocamento ele fica pendurado na frente do caixote.
+const CENTER_OFFSET := {
+	"screen": Vector2(0.3047, 0.5514),
+}
+
 static var _obj_materials: Dictionary = {}
 
 
@@ -300,7 +307,12 @@ static func spawn(parent: Node3D, id: String, pos: Vector3, rot_y: float,
 		if size != Vector3.ZERO:
 			var body := StaticBody3D.new()
 			body.name = "PropBody_%s" % id
-			body.position = pos + Vector3(0.0, size.y * 0.5 - base_offset(id, scale_mult), 0.0)
+			# A caixa acompanha o centro real do modelo (o monitor, por exemplo,
+			# tem a origem no fundo da carcaça) para não ficar deslocada.
+			var center := center_offset(id, scale_mult)
+			var center_world := Basis(Vector3.UP, rot_y) * Vector3(center.x, 0.0, center.y)
+			body.position = pos + center_world \
+				+ Vector3(0.0, size.y * 0.5 - base_offset(id, scale_mult), 0.0)
 			body.rotation.y = rot_y
 			var shape := CollisionShape3D.new()
 			var box := BoxShape3D.new()
@@ -326,6 +338,12 @@ static func footprint(id: String, scale_mult: float = 1.0) -> Vector2:
 ## Deslocamento vertical da origem até a base real do modelo.
 static func base_offset(id: String, scale_mult: float = 1.0) -> float:
 	return float(BASE_OFFSET.get(id, 0.0)) * scale_mult
+
+
+## Deslocamento horizontal da origem até o centro do corpo do modelo.
+static func center_offset(id: String, scale_mult: float = 1.0) -> Vector2:
+	var offset: Vector2 = CENTER_OFFSET.get(id, Vector2.ZERO)
+	return offset * scale_mult
 
 
 static func set_shadows(node: Node, enabled: bool) -> void:

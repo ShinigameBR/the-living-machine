@@ -722,16 +722,26 @@ func _run_playtest() -> void:
 	_playtest_check(veg_nodes.size() >= 120,
 		"vegetação instanciada nos 25 chunks (%d)" % veg_nodes.size())
 	var library_kinds := 0
-	for kind in ["tree_a", "tree_b", "bush", "fern", "rock_small", "rock_large"]:
+	for kind in ["tree_a", "tree_b", "bush", "fern", "rock_small", "rock_large",
+			"stump", "log", "mushroom"]:
 		if VegetationLibrary.has_kind(kind):
 			library_kinds += 1
-	_playtest_check(library_kinds == 6, "6 silhuetas na biblioteca (%d)" % library_kinds)
+	_playtest_check(library_kinds == 9, "9 silhuetas na biblioteca (%d)" % library_kinds)
 	_playtest_check(silhouettes.size() >= 4,
 		"silhuetas de vegetação no mundo (%d: %s)" % [silhouettes.size(), ", ".join(silhouettes.keys())])
 	_playtest_check(missing_material == 0,
 		"toda vegetação tem malha e material (%d sem)" % missing_material)
 	_playtest_check(veg_floating == 0,
 		"nenhuma vegetação flutua (pior %.2f m)" % worst_veg)
+
+	# A grama nasceu de três triângulos enormes. O tufo atual precisa ter
+	# lâminas segmentadas e baixas o bastante para não virar uma cerca.
+	var grass_mesh: ArrayMesh = world.chunks._grass_mesh
+	var grass_box := grass_mesh.get_aabb()
+	_playtest_check(grass_box.size.y > 0.7 and grass_box.size.y < 1.25,
+		"tufo de grama fino e baixo (altura %.2f m)" % grass_box.size.y)
+	_playtest_check(grass_mesh.surface_get_array_len(0) >= 120,
+		"grama com lâminas segmentadas (%d vértices)" % grass_mesh.surface_get_array_len(0))
 
 	print("[lore]")
 	var lore_found := 0

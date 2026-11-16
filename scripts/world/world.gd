@@ -130,8 +130,18 @@ func _setup_environment() -> void:
 	sun.rotation_degrees = Vector3(-42.0, -38.0, 0.0)
 	sun.light_color = Color(0.86, 0.87, 0.82)
 	sun.light_energy = 1.25
+	sun.light_angular_distance = 0.35
 	sun.shadow_enabled = true
-	sun.directional_shadow_max_distance = 150.0
+	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS
+	sun.directional_shadow_max_distance = 95.0
+	sun.directional_shadow_split_1 = 0.06
+	sun.directional_shadow_split_2 = 0.18
+	sun.directional_shadow_split_3 = 0.42
+	sun.directional_shadow_blend_splits = true
+	sun.shadow_bias = 0.045
+	sun.shadow_normal_bias = 1.15
+	sun.shadow_blur = 1.2
+	sun.shadow_opacity = 0.9
 	add_child(sun)
 
 	_moon = DirectionalLight3D.new()
@@ -1350,6 +1360,7 @@ class BuildNodes:
 				cave_light.light_color = Color(0.45, 0.9, 0.82)
 				cave_light.light_energy = 1.6
 				cave_light.omni_range = 14.0
+				_interior_light(cave_light)
 				w.landmarks.add_child(cave_light)
 
 	func _build_shafts() -> void:
@@ -1394,6 +1405,9 @@ class BuildNodes:
 			lift_light.omni_range = 6.0
 			lift.add_child(lift_light)
 			entry["lift"] = lift
+			AssetLibrary.spawn(w.landmarks, "sign",
+				Vector3(entrance.x, floor_y + 1.55, entrance.y + SHAFT_HALF - 0.05),
+				PI, 1.4, false)
 			if w._lift_node == null:
 				w._lift_node = lift
 
@@ -1456,11 +1470,14 @@ class BuildNodes:
 			AssetLibrary.spawn(w.landmarks, "barrel_b", Vector3(entrance.x + 3.0, floor_y, entrance.y - 3.3), 0.8, 1.0)
 			AssetLibrary.spawn(w.landmarks, "crate", Vector3(entrance.x - 2.9, floor_y, entrance.y - 2.2), -0.2, 1.0)
 			var wall_crate_top := floor_y + AssetLibrary.collision_size("crate").y
-			AssetLibrary.spawn(w.landmarks, "screen",
-				Vector3(entrance.x - 2.9, wall_crate_top + AssetLibrary.base_offset("screen"),
-					entrance.y - 2.2), PI, 1.0, false)
+			var screen_facing := Vector2(2.9, 2.2).normalized()
+			var screen_yaw := atan2(screen_facing.x, screen_facing.y)
+			_screen_on_crate(entrance.x - 2.9, entrance.y - 2.2,
+				screen_yaw, wall_crate_top)
 			var screen_light := OmniLight3D.new()
-			screen_light.position = Vector3(entrance.x - 2.6, wall_crate_top + 0.7, entrance.y - 2.0)
+			screen_light.position = Vector3(
+				entrance.x - 2.9 + screen_facing.x * 0.80, wall_crate_top + 0.40,
+				entrance.y - 2.2 + screen_facing.y * 0.80)
 			screen_light.light_color = Color(0.48, 0.86, 0.78)
 			screen_light.light_energy = 1.0
 			screen_light.omni_range = 5.5
@@ -1532,11 +1549,11 @@ class BuildNodes:
 		var crate := _grounded("crate", monitor_x, monitor_z, 0.1)
 		var crate_top: float = float(crate.get_meta("grounded_y")) \
 			+ AssetLibrary.collision_size("crate").y
-		AssetLibrary.spawn(w.landmarks, "screen",
-			Vector3(monitor_x, crate_top + AssetLibrary.base_offset("screen"), monitor_z),
-			PI, 1.0, false, "prefab_props")
+		var screen_pos := _screen_on_crate(monitor_x, monitor_z, 0.0, crate_top)
 		var monitor_light := OmniLight3D.new()
-		monitor_light.position = Vector3(monitor_x, crate_top + 0.85, monitor_z)
+		monitor_light.position = screen_pos + Vector3(
+			AssetLibrary.center_offset("screen").x, 0.40,
+			AssetLibrary.center_offset("screen").y + 0.70)
 		monitor_light.light_color = Color(0.48, 0.86, 0.78)
 		monitor_light.light_energy = 1.0
 		monitor_light.omni_range = 6.0
@@ -1577,6 +1594,29 @@ class BuildNodes:
 				0.0, pipe_scale, true)
 			_add_box(w.landmarks, Vector3(sx, sup_ground - 0.30, sz),
 				Vector3(1.05, 0.36, 1.05), Color(0.28, 0.275, 0.255), 0.3, false)
+
+	## Monitor de tubo em cima de um caixote. A origem do modelo fica no fundo
+	## da carcaça e deslocada para a esquerda; o corpo é recuado pelo centro
+	## medido para ficar em cima do caixote. `yaw` aponta a tela para +Z local.
+	func _screen_on_crate(x: float, z: float, yaw: float, crate_top: float) -> Vector3:
+		var center := AssetLibrary.center_offset("screen")
+		var side := Vector3(cos(yaw), 0.0, -sin(yaw))
+		var forward := Vector3(sin(yaw), 0.0, cos(yaw))
+		var offset := side * center.x + forward * center.y
+		var pos := Vector3(x - offset.x,
+			crate_top + AssetLibrary.base_offset("screen"), z - offset.z)
+		AssetLibrary.spawn(w.landmarks, "screen", pos, yaw, 1.0, false, "prefab_props")
+		return pos
+
+	## Luzes de ambiente em espaços fechados projetam sombra. As luzes
+	## pequenas de fachada continuam sem sombra: cada omni com sombra custa um
+	## cubemap de seis faces no renderizador Compatibility.
+	func _interior_light(light: OmniLight3D) -> void:
+		light.shadow_enabled = true
+		light.shadow_bias = 0.06
+		light.shadow_normal_bias = 1.4
+		light.shadow_blur = 1.1
+		light.shadow_opacity = 0.92
 
 	func _site_ground(x: float, z: float, half: Vector2) -> float:
 		var min_ground := w.field.height_at(x, z)
@@ -1737,9 +1777,11 @@ class BuildNodes:
 		_house_furniture(parent, entry)
 
 	func _house_furniture(parent: Node3D, entry: Dictionary) -> void:
-		_place(parent, "carpet", 0.0, 0.0, 0.05, 0.0, 1.0, false)
-		_place(parent, "bed", -2.45, -2.55, 0.0, 0.0, 0.9, true)
-		_place(parent, "pillow", -2.45, -3.35, 0.86, 0.0, 1.0, false)
+		_place(parent, "carpet", 0.0, 0.0, 0.065, 0.0, 1.0, false)
+		# Cabeceira do modelo fica no +X; girar PI encosta a cabeceira na
+		# parede oeste. O colchão tem 0,49 m de altura (escala 0,81).
+		_place(parent, "bed", -2.45, -2.55, 0.0, PI, 0.9, true)
+		_place(parent, "pillow", -3.11, -2.55, 0.50, 0.0, 1.0, false)
 		_place(parent, "shelf", 3.45, -1.2, 0.0, -PI * 0.5, 1.0, true)
 		_place(parent, "cabinet", -3.5, 1.2, 0.0, PI * 0.5, 1.0, true)
 		_place(parent, "table", 0.7, 1.4, 0.0, 0.35, 1.0, true)
@@ -1748,12 +1790,19 @@ class BuildNodes:
 		_place(parent, "ceiling_lamp", 0.0, 0.0, 2.95, 0.0, 1.0, false)
 		_place(parent, "cigs", 0.92, 1.10, 0.96, 0.0, 1.0, false)
 		_place(parent, "lighter", 0.42, 1.55, 0.96, 0.0, 1.0, false)
+		# Sinais de vida: louça, comida e um quadro na parede do fundo.
+		_place(parent, "plate", 0.55, 1.45, 0.965, 0.35, 1.0, false)
+		_place(parent, "canned", 0.95, 1.22, 0.965, 0.5, 0.8, false)
+		_place(parent, "photo_frame", 0.32, 1.62, 0.965, -0.4, 1.0, false)
+		_place(parent, "painting", 0.0, -3.92, 1.75, 0.0, 1.0, false)
+		_place(parent, "planter", 3.2, -3.25, 0.06, 0.0, 1.0, true)
 
 		var light := OmniLight3D.new()
 		light.position = Vector3(0.0, 2.55, 0.0)
 		light.light_color = Color(1.0, 0.78, 0.48)
 		light.light_energy = 1.15
 		light.omni_range = 8.0
+		_interior_light(light)
 		parent.add_child(light)
 
 		_loot(parent, entry, "ammo", ChunkBuilder.CELL_ID, 4, Vector3(0.7, 1.49, 1.4))
@@ -1801,24 +1850,30 @@ class BuildNodes:
 		_building_furniture(parent, entry)
 
 	func _building_furniture(parent: Node3D, entry: Dictionary) -> void:
-		_place(parent, "carpet", 0.0, 1.0, 0.05, 0.0, 1.0, false)
+		_place(parent, "carpet", 0.0, 1.0, 0.065, 0.0, 1.0, false)
 		_place(parent, "table", 0.0, 2.6, 0.0, 0.0, 1.0, true)
 		_place(parent, "chair", 0.0, 3.7, 0.0, PI, 1.0, true)
-		_place(parent, "sofa", -2.3, 4.6, 0.0, PI, 1.0, true)
+		_place(parent, "sofa", -3.7, 0.4, 0.0, PI * 0.5, 1.0, true)
 		_place(parent, "tv_table", 2.0, 4.6, 0.0, PI, 1.0, true)
 		_place(parent, "shelf", -3.5, -3.0, 0.0, PI * 0.5, 1.0, true)
 		_place(parent, "ceiling_lamp", 0.0, 2.0, 2.45, 0.0, 1.0, false)
+		_place(parent, "notebook", -0.2, 2.45, 0.965, 0.25, 0.8, false)
+		_place(parent, "plate", 0.35, 2.7, 0.965, 0.0, 1.0, false)
+		_place(parent, "painting", 0.0, -5.92, 1.8, 0.0, 1.0, false)
+		_place(parent, "planter", 3.2, -5.25, 0.06, 0.0, 1.0, true)
 
 		var ground_light := OmniLight3D.new()
 		ground_light.position = Vector3(0.0, 2.30, 2.0)
 		ground_light.light_color = Color(1.0, 0.78, 0.48)
 		ground_light.light_energy = 1.0
 		ground_light.omni_range = 8.5
+		_interior_light(ground_light)
 		parent.add_child(ground_light)
 
 		# Dormitório no pavimento superior.
-		_place(parent, "bed", -2.4, -4.4, UPPER, 0.0, 0.9, true)
-		_place(parent, "pillow", -2.4, -5.2, UPPER + 0.86, 0.0, 1.0, false)
+		_place(parent, "bed", -2.4, -4.4, UPPER, PI, 0.9, true)
+		_place(parent, "pillow", -3.06, -4.4, UPPER + 0.50, 0.0, 1.0, false)
+		_place(parent, "open_book", -2.05, -4.55, UPPER + 0.505, 0.9, 1.0, false)
 		_place(parent, "wardrobe", 3.3, -4.8, UPPER, -PI * 0.5, 1.0, true)
 		_place(parent, "shelf", -3.6, -0.6, UPPER, PI * 0.5, 1.0, true)
 		_place(parent, "cabinet", 3.5, -3.6, UPPER, -PI * 0.5, 1.0, true)
@@ -1829,6 +1884,7 @@ class BuildNodes:
 		upper_light.light_color = Color(1.0, 0.76, 0.46)
 		upper_light.light_energy = 1.0
 		upper_light.omni_range = 8.5
+		_interior_light(upper_light)
 		parent.add_child(upper_light)
 
 		_loot(parent, entry, "ammo", ChunkBuilder.CELL_ID, 4, Vector3(0.0, 1.49, 2.6))
@@ -1847,6 +1903,10 @@ class BuildNodes:
 		_place(parent, "concrete_block", 1.6, -1.2, 0.0, 0.9, 1.0, true)
 		_place(parent, "concrete_block", -0.6, 1.8, 0.0, 1.5, 0.8, true)
 		_place(parent, "pipe_short", 2.6, 0.6, 0.0, 0.4, 1.0, true)
+		_place(parent, "plate", 0.8, 0.2, 0.825, 0.2, 1.0, false)
+		_place(parent, "canned", 1.02, 0.06, 0.825, 0.7, 0.8, false)
+		_place(parent, "open_book", 0.55, 0.36, 0.825, -0.4, 1.0, false)
+		_place(parent, "planter", -2.7, 1.5, 0.06, 0.0, 1.0, true)
 
 		var light := OmniLight3D.new()
 		light.position = Vector3(0.0, 1.1, 0.0)
@@ -1854,6 +1914,7 @@ class BuildNodes:
 		light.light_energy = 0.8
 		light.omni_range = 6.5
 		light.omni_attenuation = 1.4
+		_interior_light(light)
 		parent.add_child(light)
 		_glow_box(parent, Vector3(0.0, 0.18, 0.0), Vector3(0.30, 0.10, 0.30),
 			Color(1.0, 0.55, 0.24), 0.9)
@@ -2145,6 +2206,7 @@ class BuildNodes:
 		light.light_color = Color(0.95, 0.62, 0.32)
 		light.light_energy = 1.8
 		light.omni_range = 16.0
+		_interior_light(light)
 		w._machine_node.add_child(light)
 
 	func _build_cores() -> void:

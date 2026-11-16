@@ -1,10 +1,10 @@
 // Terreno: cores por faixa de altura (vertex color), snapping PSX e
 // granulação procedural. Alpha do vertex color carrega o índice da faixa.
 shader_type spatial;
-render_mode cull_disabled, diffuse_lambert, specular_disabled, vertex_lighting;
+render_mode cull_disabled, diffuse_lambert, specular_disabled;
 
 uniform vec2 jitter_resolution = vec2(240.0, 135.0);
-uniform float jitter_amount : hint_range(0.0, 1.0) = 0.25;
+uniform float jitter_amount : hint_range(0.0, 1.0) = 0.16;
 uniform float grain_scale = 1.6;
 uniform float moss_amount : hint_range(0.0, 1.0) = 0.55;
 

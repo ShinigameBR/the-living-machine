@@ -3,9 +3,9 @@ shader_type spatial;
 render_mode cull_disabled, diffuse_lambert, specular_disabled, vertex_lighting;
 
 uniform vec2 jitter_resolution = vec2(240.0, 135.0);
-uniform float jitter_amount : hint_range(0.0, 1.0) = 0.25;
-uniform float wind_strength = 0.18;
-uniform float wind_speed = 1.4;
+uniform float jitter_amount : hint_range(0.0, 1.0) = 0.09;
+uniform float wind_strength = 0.10;
+uniform float wind_speed = 0.9;
 
 vec4 snap_position(vec4 clip) {
 	vec4 snapped = clip;

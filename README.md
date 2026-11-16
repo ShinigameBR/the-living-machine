@@ -88,7 +88,7 @@ O projeto segue a separação pedida na Atividade 3: ruído, chunk, gerenciador 
 | Gera malha, colisão, itens, ruínas, vegetação e aglomerados de props de **um** chunk em coordenada global | `scripts/world/chunk_builder.gd` |
 | Mantém a grade 5×5, cria/descarta chunks e aplica o floating origin no pai | `scripts/world/chunk_manager.gd` |
 | Catálogo de modelos importados, escala, colisão e instanciação de props | `scripts/world/asset_library.gd` |
-| Vegetação low-poly procedural (árvores, arbustos, samambaias e rochas) | `scripts/world/vegetation_library.gd` |
+| Vegetação low-poly procedural (árvores, arbustos, samambaias, rochas, tocos, troncos e cogumelos) | `scripts/world/vegetation_library.gd` |
 | Material da vegetação com vento e vertex snap | `shaders/vegetation.gdshader` |
 | Inimigo cego com patrulha, caça, ataque e áudio 3D | `scripts/world/seeker.gd` |
 | Caverna por autômato celular + malha/colisão | `scripts/world/cave_generator.gd` |
@@ -191,11 +191,12 @@ Arquivo: `user://the_living_machine_save.json` (`%APPDATA%\Godot\app_userdata\Th
 
 - O mundo 3D é renderizado num `SubViewport` fixo de 426×240 com upscale *nearest*; a janela pode ser redimensionada ou entrar em tela cheia (`F11`) sem alterar o enquadramento (letterbox 16:9 quando necessário).
 - A HUD e os menus vivem na janela raiz, fora do `SubViewport`: usam a mesma base lógica de 426×240, mas são rasterizados na resolução nativa da tela. Textos pequenos ficam nítidos e não sofrem o upscale do mundo.
-- A interface recebe uma passada PSX própria (`CanvasGroup` + `shaders/ui_psx.gdshader`): dither Bayer, quantização em 12 níveis e scanlines mais marcadas na grade lógica de 426×240, sem vinheta, para dar textura sem sacrificar a leitura dos textos.
-- Post-process do mundo aplicado somente ao `SubViewportContainer`: **dithering ordenado Bayer 4×4**, quantização em 28 níveis, vinheta, ruído e scanlines discretas.
-- Vertex snapping nos shaders de terreno, concreto, item e vegetação.
+- A interface recebe uma passada PSX própria (`CanvasGroup` + `shaders/ui_psx.gdshader`): dither Bayer, quantização em 10 níveis, dithering reforçado (1,30) e scanlines mais presentes (0,17) na grade lógica de 426×240, sem vinheta, para dar textura sem sacrificar a leitura dos textos.
+- Post-process do mundo aplicado somente ao `SubViewportContainer`: **dithering ordenado Bayer 4×4**, quantização em 28 níveis, vinheta, ruído fixo por pixel (sem cintilar com o tempo) e scanlines discretas.
+- Vertex snapping nos shaders de terreno, concreto, item, vegetação e grama, com jitter reduzido para estabilizar a imagem sem perder o serrilhado PSX.
 - Terreno, água, céu e efeitos continuam sem texturas de imagem: granulação, ferrugem, musgo, juntas de concreto e ondas são procedurais. Os props importados usam as texturas originais dos pacotes, com filtro *nearest* e sem compressão para manter o look PSX.
-- **Assentamento e colisão:** cada prop amostra a pegada inteira, apoia a base no ponto mais baixo com leve enterramento e inclina o visual parcialmente para acompanhar o declive. A colisão permanece em pé e cobre **todos os props sólidos dos pools** (blocos de concreto, cactos, monitores e lâmpadas inclusive). A laje da máquina achata 14 m de terreno ao redor para não flutuar em encostas; casas, prédio e ruína já usam sapata/achatamento próprios.
+- **Assentamento e colisão:** cada prop amostra a pegada inteira, apoia a base no ponto mais baixo com leve enterramento e inclina o visual parcialmente para acompanhar o declive. A colisão permanece em pé e cobre **todos os props sólidos dos pools** (blocos de concreto, cactos, monitores e lâmpadas inclusive). A laje da máquina achata 14 m de terreno ao redor para não flutuar em encostas; casas, prédio e ruína já usam sapata/achatamento próprios. Monitores de tubo são centralizados no caixote pelo centro real da carcaça e girados para a área aberta, em vez de ficarem pendurados na frente dele.
+- **Sombras e luzes:** o sol usa quatro splits até 95 m, com bias, normal bias, blur e opacidade calibrados para reduzir acne e sombras erradas. As luzes internas de cavernas, casas, prédio, ruína e máquina projetam sombra; as lâmpadas pequenas de fachada continuam sem sombra para não pesar no renderizador Compatibility.
 - Inspiração nos shaders públicos de PS1/PSX e no post PSX/CRT de [godotshaders.com](https://godotshaders.com/), reescritos para este projeto.
 
 ### 9. Ciclo dia/noite e céu procedural
@@ -232,7 +233,7 @@ Arquivo: `user://the_living_machine_save.json` (`%APPDATA%\Godot\app_userdata\Th
 - **Telemetria na pausa:** o menu `Esc` reúne **STATUS** (seguro/alerta/perigo), **NÚCLEOS**, **CICLO** (fase + relógio), **CAMADA** (superfície/subterrâneo) e **POSIÇÃO** (X/Z/Y verdadeiros). Os controles completos ficam no rodapé da pausa.
 - **Diálogo de semente:** campo `LineEdit` com filtro numérico (1–99999999), botão de semente aleatória, validação com mensagem de erro, `Enter` confirma e `Esc`/botão cancela.
 - Navegação por mouse ou teclado (`Tab`/setas + `Enter`); os botões têm estados normal, hover, foco e pressionado, com sons de foco e seleção. O `SubViewportContainer` usa `MOUSE_FILTER_PASS`, então cliques e movimento chegam à interface e à câmera sem conflito.
-- A HUD e os menus usam a base lógica de 426×240, mas são desenhados na janela raiz (fora do `SubViewport` do mundo), na resolução nativa da tela: o texto permanece nítido. Um `CanvasGroup` aplica à interface um passe PSX próprio (dither Bayer, quantização em 12 níveis e scanlines na grade lógica), separado do post-process do mundo. `F11` ou o botão **TELA CHEIA** alternam o modo de janela; a composição não muda porque a base lógica continua 426×240 e o upscale do mundo usa letterbox 16:9.
+- A HUD e os menus usam a base lógica de 426×240, mas são desenhados na janela raiz (fora do `SubViewport` do mundo), na resolução nativa da tela: o texto permanece nítido. Um `CanvasGroup` aplica à interface um passe PSX próprio (dither Bayer, quantização em 10 níveis, dithering e scanlines reforçados na grade lógica), separado do post-process do mundo. `F11` ou o botão **TELA CHEIA** alternam o modo de janela; a composição não muda porque a base lógica continua 426×240 e o upscale do mundo usa letterbox 16:9.
 - A **HUD de jogo é mínima**: painel de 96×42 no canto superior esquerdo com `STATUS`, `INTEGRIDADE` (barra de 84 px) e a linha `CARGA x | MUNIÇÃO y`, em que `CARGA` é a sucata e a munição só aparece depois que a pistola está em punho; inventário de 280×132 sob demanda e retículo de quatro cantoneiras apenas quando a pistola está em punho, ampliado durante interação ou `Q`. Nada de bússola, radar, relógio ou dicas de tecla durante a exploração.
 - O ícone do projeto (`icon.svg`, e `icon.ico` no executável) é **pixel art 32×32** autoral, ampliada em blocos nítidos: um núcleo âmbar num anel de concreto quebrado, com uma fenda ciano e sinais de vegetação — a mesma ideia do jogo numa silhueta que continua legível em tamanhos pequenos. `tools/build_icon.py` gera as duas versões a partir da mesma grade.
 - O nome e a matrícula do integrante aparecem apenas no README/GDD, não dentro do jogo.
@@ -285,10 +286,11 @@ Modelos e texturas usados no protótipo (todos com filtro *nearest*):
 
 ### 17. Vegetação procedural
 
-- `VegetationLibrary` monta seis silhuetas low-poly por código: duas árvores, arbusto, samambaia, pedra pequena e pedra grande. As malhas usam faces planas, cores por vértice e nenhuma textura.
-- O material `vegetation.gdshader` aplica balanço de vento por altura (a cor alpha de cada vértice funciona como máscara), vertex snap PSX e leitura de cor por vértice.
-- A vegetação nasce em grupos determinísticos por chunk, com proteção de 9 m em volta dos registros de lore, 18 m da máquina, além das bocas dos poços e **fora das áreas das construções e da bancada da pistola**. A base é amostrada na pegada inteira e inclinada conforme a normal. O playtest confirma 740 instâncias nos 25 chunks, com as seis silhuetas e nenhuma flutuando.
-- Árvores e pedras grandes têm colisão vertical; arbustos, samambaias e pedras pequenas são atravessáveis para não travar a caminhada.
+- `VegetationLibrary` monta **nove silhuetas** low-poly por código: duas árvores (uma viva e uma morta com galhos bifurcados), arbusto em lóbulos, samambaia de frondes curvas, pedra pequena, pedra grande, toco, tronco caído e cogumelos. As malhas usam faces planas, cores por vértice e nenhuma textura.
+- A **grama** deixou de ser três triângulos gigantes: cada tufo tem oito lâminas de três segmentos, curvas e afiladas, com flores pequenas e cores que escurecem na base. O tufo mede ~0,91 m, usa 180 vértices e é replicado por `MultiMesh` em 24 amostras por chunk.
+- O material `vegetation.gdshader` aplica balanço de vento por altura (a cor alpha de cada vértice funciona como máscara), vertex snap PSX e leitura de cor por vértice; `grass.gdshader` faz o mesmo para os tufos, com vento e jitter mais suaves para a imagem não ferver.
+- A vegetação nasce em grupos determinísticos por chunk, com proteção de 9 m em volta dos registros de lore, 18 m da máquina, além das bocas dos poços e **fora das áreas das construções e da bancada da pistola**. A base é amostrada na pegada inteira e inclinada conforme a normal. O playtest confirma **922 instâncias** nos 25 chunks, com as nove silhuetas e nenhuma flutuando.
+- Árvores, tocos e pedras grandes têm colisão vertical; arbustos, samambaias, troncos caídos, cogumelos e pedras pequenas são atravessáveis para não travar a caminhada.
 
 ### 18. Registros de lore
 
@@ -303,7 +305,7 @@ Modelos e texturas usados no protótipo (todos com filtro *nearest*):
 - Cada construção achata localmente o terreno (`NoiseField.flatten_areas`) e entra em `ChunkBuilder.protected_areas`; itens, ruínas procedurais, props e vegetação não nascem dentro da pegada.
 - As paredes, pisos, janelas, portais e escadas são módulos GLB do PSX Mega Pack combinados em `BuildNodes._build_house`, `_build_building` e `_build_ruin`. Cada módulo recebe colisão própria, e portais vazados ganham ombreiras/verga invisíveis para não abrir buracos na parede.
 - O prédio tem escada de madeira visual e uma **rampa de colisão invisível** (`_add_ramp`, subida 2,6 m) que leva ao segundo pavimento, com piso, paredes e mobiliário próprios.
-- O mobiliário usa os novos props: cama, sofá, mesa, cadeiras, armário, estante, vaso sanitário, luminárias, tapete e TV. Cada casa/prédio/ruína guarda um estoque de munição com chave determinística `structure:<índice>:ammo`, preservado pelo save.
+- O mobiliário usa os props importados: cama, sofá, mesa, cadeiras, armário, estante, vaso sanitário, luminárias, tapete e TV. Os interiores ganharam quadros, vasos, louça, comida enlatada, livro aberto e itens de mesa; as camas têm a cabeceira encostada na parede e travesseiro/livro apoiados no colchão, sem flutuar. Cada casa/prédio/ruína guarda um estoque de munição com chave determinística `structure:<índice>:ammo`, preservado pelo save.
 - As construções **não substituem** as ruínas procedurais dos chunks: elas concentram leitura de arquitetura e loot, enquanto o resto do mundo continua aberto.
 
 ---
@@ -319,7 +321,7 @@ godot --headless --path . -- --selftest
 godot --headless --path . -- --playtest
 ```
 
-Resultado atual: **SELFTEST: OK (0 falhas)** e **PLAYTEST: OK (0 falhas)**. O playtest também confere 740 instâncias de vegetação nos 25 chunks com as seis silhuetas, os 5 registros de lore, as 8 animações do seeker, 7 seekers (4 de superfície + 1 por caverna), 3 cavernas, um pedestal sob cada encaixe da máquina (o total é sorteado pela semente), 4 construções (124 módulos, 1 rampa), a laje da máquina e os módulos de térreo assentados (medindo a geometria real, pior folga 0,00 m), todos os props sólidos com caixa de colisão e 87 corpos estáticos nos chunks, além do ciclo de coletar a pistola/atirar/gastar munição.
+Resultado atual: **SELFTEST: OK (0 falhas)** e **PLAYTEST: OK (0 falhas)**. O playtest também confere 922 instâncias de vegetação nos 25 chunks com as nove silhuetas, o tufo de grama de 0,91 m com 180 vértices, os 5 registros de lore, as 8 animações do seeker, 7 seekers (4 de superfície + 1 por caverna), 3 cavernas, um pedestal sob cada encaixe da máquina (o total é sorteado pela semente), 4 construções (124 módulos, 1 rampa), a laje da máquina e os módulos de térreo assentados (medindo a geometria real, pior folga 0,00 m), todos os props sólidos com caixa de colisão e 87 corpos estáticos nos chunks, além do ciclo de coletar a pistola/atirar/gastar munição.
 
 Screenshots (gerados com o jogo em execução):
 

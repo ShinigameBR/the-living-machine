@@ -419,10 +419,13 @@ func _build_vegetation(cx: int, cz: int, origin: Vector2, items: Array,
 	var plan := [
 		["tree_a", rng.randi_range(3, 5)],
 		["tree_b", rng.randi_range(1, 3)],
-		["bush", rng.randi_range(6, 10)],
-		["fern", rng.randi_range(6, 10)],
+		["bush", rng.randi_range(7, 11)],
+		["fern", rng.randi_range(8, 12)],
 		["rock_small", rng.randi_range(4, 7)],
 		["rock_large", rng.randi_range(1, 3)],
+		["stump", rng.randi_range(0, 2)],
+		["log", rng.randi_range(0, 2)],
+		["mushroom", rng.randi_range(1, 3)],
 	]
 	for entry in plan:
 		var kind := str(entry[0])
@@ -438,6 +441,10 @@ func _build_vegetation(cx: int, cz: int, origin: Vector2, items: Array,
 				scale_mult = rng.randf_range(0.82, 1.32)
 			elif kind == "rock_large":
 				scale_mult = rng.randf_range(0.80, 1.18)
+			elif kind == "log":
+				scale_mult = rng.randf_range(0.90, 1.40)
+			elif kind == "stump" or kind == "mushroom":
+				scale_mult = rng.randf_range(0.85, 1.30)
 			var rot := rng.randf() * TAU
 			var half := 0.5 * scale_mult
 			match kind:
@@ -449,6 +456,12 @@ func _build_vegetation(cx: int, cz: int, origin: Vector2, items: Array,
 					half = 0.62 * scale_mult
 				"rock_large":
 					half = 0.98 * scale_mult
+				"stump":
+					half = 0.38 * scale_mult
+				"log":
+					half = 1.10 * scale_mult
+				"mushroom":
+					half = 0.28 * scale_mult
 			var cos_r := cos(rot)
 			var sin_r := sin(rot)
 			var min_ground := spot.y
@@ -466,6 +479,12 @@ func _build_vegetation(cx: int, cz: int, origin: Vector2, items: Array,
 				embed = 0.10
 			elif kind == "rock_small" or kind == "rock_large":
 				embed = 0.12 + field.slope_at(spot.x, spot.y) * 0.22
+			elif kind == "stump":
+				embed = 0.10
+			elif kind == "log":
+				embed = 0.06
+			elif kind == "mushroom":
+				embed = 0.02
 			var max_tilt := 4.0
 			if kind == "bush":
 				max_tilt = 11.0
@@ -473,6 +492,12 @@ func _build_vegetation(cx: int, cz: int, origin: Vector2, items: Array,
 				max_tilt = 14.0
 			elif kind == "rock_small" or kind == "rock_large":
 				max_tilt = 20.0
+			elif kind == "stump":
+				max_tilt = 8.0
+			elif kind == "log":
+				max_tilt = 16.0
+			elif kind == "mushroom":
+				max_tilt = 12.0
 			var tilt := Vector3.UP
 			var normal := field.normal_at(spot.x, spot.y)
 			if normal.distance_squared_to(Vector3.UP) > 0.000001:
@@ -505,6 +530,10 @@ func _find_vegetation_spot(origin: Vector2, rng: RandomNumberGenerator, kind: St
 			slope_limit = 1.05
 			band_max = NoiseField.BAND_ROCK
 		elif kind == "bush" or kind == "fern":
+			slope_limit = 1.15
+			band_min = NoiseField.BAND_SAND
+			band_max = NoiseField.BAND_FIELD
+		elif kind == "stump" or kind == "log" or kind == "mushroom":
 			slope_limit = 1.15
 			band_min = NoiseField.BAND_SAND
 			band_max = NoiseField.BAND_FIELD
@@ -556,12 +585,12 @@ func _veg_spot_clear(x: float, z: float, ground: float, kind: String, slope_limi
 
 func _build_grass(cx: int, cz: int, origin: Vector2) -> Array:
 	var result: Array = []
-	var samples := 20
+	var samples := 24
 	var spacing := cfg.chunk_size / float(samples)
 	for j in samples:
 		for i in samples:
 			var hx := field.hash01(cx * 131 + i, cz * 17 + j, cfg.world_seed + 9)
-			if hx > 0.42:
+			if hx > 0.46:
 				continue
 			var wx := origin.x + (i + hx * 3.0) * spacing
 			var wz := origin.y + (j + field.hash01(i, j, cx + cz) * 3.0) * spacing
@@ -574,7 +603,7 @@ func _build_grass(cx: int, cz: int, origin: Vector2) -> Array:
 				continue
 			result.append({
 				"position": Vector3(wx, field.height_at(wx, wz), wz),
-				"scale": 0.6 + field.hash01(i * 3, j * 5, cx) * 1.4,
+				"scale": 0.55 + field.hash01(i * 3, j * 5, cx) * 0.60,
 				"rotation": field.hash01(j, i, cz) * TAU,
 			})
 	return result

@@ -28,7 +28,7 @@ func _ready() -> void:
 		var mat := ShaderMaterial.new()
 		mat.shader = load("res://shaders/item.gdshader")
 		mat.set_shader_parameter("glow_color", Color(0.52, 0.88, 0.82))
-		mat.set_shader_parameter("pulse_speed", 2.2)
+		mat.set_shader_parameter("pulse_speed", 1.4)
 		mat.set_shader_parameter("glow_boost", 1.8)
 		sphere_mesh.material_override = mat
 		sphere_mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
@@ -69,7 +69,7 @@ func _add_ring(color: Color, ring_y: float, boost: float) -> void:
 	var ring_mat := ShaderMaterial.new()
 	ring_mat.shader = load("res://shaders/item.gdshader")
 	ring_mat.set_shader_parameter("glow_color", color)
-	ring_mat.set_shader_parameter("pulse_speed", 2.4)
+	ring_mat.set_shader_parameter("pulse_speed", 1.5)
 	ring_mat.set_shader_parameter("glow_boost", boost)
 	ring.material_override = ring_mat
 	ring.position.y = ring_y

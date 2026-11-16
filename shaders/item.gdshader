@@ -3,8 +3,8 @@ shader_type spatial;
 render_mode unshaded, cull_disabled;
 
 uniform vec4 glow_color : source_color = vec4(0.85, 0.62, 0.22, 1.0);
-uniform float pulse_speed = 3.0;
-uniform float pulse_min = 0.55;
+uniform float pulse_speed = 1.5;
+uniform float pulse_min = 0.68;
 uniform float glow_boost = 1.4;
 
 vec4 snap_position(vec4 clip) {
