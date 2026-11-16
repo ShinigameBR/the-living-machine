@@ -349,7 +349,8 @@ func _wait_frames(frames: int) -> void:
 
 
 ## Testa o fluxo jogável completo sem interação humana: nascer, coletar os
-## seis núcleos, ativar a máquina, salvar/carregar e deslocar a origem.
+## núcleos sorteados para a semente, ativar a máquina, salvar/carregar e
+## deslocar a origem.
 func _run_playtest() -> void:
 	game_state = GameState.PLAYING
 	hud.hide_overlay()
@@ -457,8 +458,14 @@ func _run_playtest() -> void:
 		"streaming atravessou o floating origin (%.0f m)" % stream_shift)
 
 	var initial_targets: Array[Dictionary] = world.navigation_targets()
-	_playtest_check(initial_targets.size() >= 10,
-		"navegação lista máquina, 3 cavernas e 6 núcleos (%d)" % initial_targets.size())
+	_playtest_check(initial_targets.size() >= 8,
+		"navegação lista máquina, 3 cavernas e %d núcleos (%d)" % [
+			world.state.total_cores, initial_targets.size()])
+	_playtest_check(world.state.total_cores >= GameWorld.MIN_TOTAL_CORES
+			and world.state.total_cores <= GameWorld.MAX_TOTAL_CORES,
+		"total de núcleos sorteado dentro do intervalo (%d)" % world.state.total_cores)
+	_playtest_check(world._cores.size() == world.state.total_cores,
+		"plano do mundo e estado usam o mesmo total (%d)" % world.state.total_cores)
 	_playtest_check(world.caves.size() == 3, "3 cavernas planejadas (%d)" % world.caves.size())
 
 	print("[hud]")
@@ -600,7 +607,8 @@ func _run_playtest() -> void:
 			continue
 		lore_found += 1
 		var site_pos: Vector3 = entry["position"]
-		var stand := Vector3(site_pos.x + 2.2, 0.0, site_pos.z + 2.2)
+		# 2,2 m na diagonal cabe no raio de leitura mesmo com desnível.
+		var stand := Vector3(site_pos.x + 1.6, 0.0, site_pos.z + 1.6)
 		stand.y = world.field.height_at(stand.x, stand.z) + 0.5
 		player.teleport(world._to_local(stand))
 		await _wait_physics(3)
@@ -668,12 +676,12 @@ func _run_playtest() -> void:
 
 	print("[suportes dos encaixes]")
 	var socket_supports := 0
-	for i in WorldState.TOTAL_CORES:
+	for i in world.state.total_cores:
 		var support := world._machine_node.get_node_or_null("SocketSupport_%d" % i)
 		if support != null and str(support.get_meta("fixture", "")) == "socket_support":
 			socket_supports += 1
-	_playtest_check(socket_supports == WorldState.TOTAL_CORES,
-		"%d pedestais sob os encaixes (%d)" % [WorldState.TOTAL_CORES, socket_supports])
+	_playtest_check(socket_supports == world.state.total_cores,
+		"%d pedestais sob os encaixes (%d)" % [world.state.total_cores, socket_supports])
 
 	print("[núcleos]")
 	var cores: Array = []
@@ -681,8 +689,8 @@ func _run_playtest() -> void:
 		var core_node: Node3D = entry.get("node")
 		if core_node != null and is_instance_valid(core_node):
 			cores.append({"key": str(entry["key"]), "position": core_node.global_position})
-	_playtest_check(cores.size() == WorldState.TOTAL_CORES,
-		"%d núcleos planejados" % WorldState.TOTAL_CORES)
+	_playtest_check(cores.size() == world.state.total_cores,
+		"%d núcleos planejados" % world.state.total_cores)
 	for core in cores:
 		# `core_node.global_position` já é a coordenada renderizada/local;
 		# convertê-la de novo subtrairia a origem duas vezes depois do
@@ -694,13 +702,15 @@ func _run_playtest() -> void:
 		player.try_interact()
 		await _wait_physics(3)
 		_playtest_check(world.state.is_collected(str(core["key"])), "núcleo coletado: %s" % str(core["key"]))
-	_playtest_check(world.state.cores_collected == WorldState.TOTAL_CORES,
-		"contador de núcleos = %d" % WorldState.TOTAL_CORES)
-	_playtest_check(world.state.inventory.count("nucleo") == WorldState.TOTAL_CORES,
-		"%d núcleos no inventário" % WorldState.TOTAL_CORES)
+	_playtest_check(world.state.cores_collected == world.state.total_cores,
+		"contador de núcleos = %d" % world.state.total_cores)
+	_playtest_check(world.state.inventory.count("nucleo") == world.state.total_cores,
+		"%d núcleos no inventário" % world.state.total_cores)
 
 	print("[máquina e vitória]")
-	var machine_stand: Vector3 = world.machine_pos + Vector3(0.0, 0.0, 7.5)
+	# Fica dentro do raio de interação mesmo quando o terreno ao redor da
+	# máquina é mais baixo: a distância é medida até o centro elevado dela.
+	var machine_stand: Vector3 = world.machine_pos + Vector3(0.0, 0.0, 6.0)
 	machine_stand.y = world.field.height_at(machine_stand.x, machine_stand.z) + 0.4
 	player.teleport(world._to_local(machine_stand))
 	await _wait_physics(5)
@@ -708,7 +718,7 @@ func _run_playtest() -> void:
 	player.try_interact()
 	await _wait_physics(3)
 	_playtest_check(game_state == GameState.WON,
-		"máquina reativada com os %d núcleos" % WorldState.TOTAL_CORES)
+		"máquina reativada com os %d núcleos" % world.state.total_cores)
 
 	print("[save/load]")
 	world.save_game(false)
@@ -717,8 +727,8 @@ func _run_playtest() -> void:
 	_playtest_check(world.load_game(), "save carregado e mundo reconstruído")
 	await _wait_physics(5)
 	_playtest_check(world.state.world_seed == saved_seed, "semente restaurada")
-	_playtest_check(world.state.cores_collected == WorldState.TOTAL_CORES, "núcleos restaurados")
-	_playtest_check(world.state.inventory.count("nucleo") == WorldState.TOTAL_CORES, "inventário restaurado")
+	_playtest_check(world.state.cores_collected == world.state.total_cores, "núcleos restaurados")
+	_playtest_check(world.state.inventory.count("nucleo") == world.state.total_cores, "inventário restaurado")
 	_playtest_check(world.state.has_weapon and player.has_weapon(),
 		"pistola continua equipada após o load")
 	_playtest_check(world._weapon_pickup == null, "pistola não reaparece no mundo após o load")
@@ -772,7 +782,7 @@ func _run_playtest() -> void:
 		floori(expected_spawn.z / world.cfg.chunk_size)
 	)
 	_playtest_check(world.chunks._grid_complete(spawn_coord), "chunks do spawn reconstruídos")
-	_playtest_check(world.state.inventory.count("nucleo") == WorldState.TOTAL_CORES, "inventário preservado após respawn")
+	_playtest_check(world.state.inventory.count("nucleo") == world.state.total_cores, "inventário preservado após respawn")
 
 	print("[navegação e telas]")
 	var targets: Array[Dictionary] = world.navigation_targets()

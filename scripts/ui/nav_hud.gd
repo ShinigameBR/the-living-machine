@@ -450,7 +450,7 @@ func _nearest_target() -> Dictionary:
 		var pos: Vector3 = target["position"]
 		var d := _player_true.distance_to(pos)
 		# Prioriza a máquina apenas quando já há núcleos suficientes.
-		if str(target["kind"]) == "machine" and state != null and state.cores_collected < WorldState.TOTAL_CORES:
+		if str(target["kind"]) == "machine" and state != null and state.cores_collected < state.total_cores:
 			d += 40.0
 		if d < best_dist:
 			best_dist = d

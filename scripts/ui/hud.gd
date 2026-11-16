@@ -574,7 +574,7 @@ func _refresh_inventory() -> void:
 	var scrap := state.inventory.count("sucata")
 	var cores := state.inventory.count("nucleo")
 	_inventory_summary.text = "MUNIÇÃO %d  ·  SUCATA %d  ·  NÚCLEOS %d/%d" % [
-		cells, scrap, cores, WorldState.TOTAL_CORES]
+		cells, scrap, cores, state.total_cores]
 	for index in state.inventory.slots.size():
 		var slot = state.inventory.slots[index]
 		_inventory_grid.add_child(_make_slot(index, slot))
@@ -630,11 +630,12 @@ func _telemetry() -> Array:
 		cycle = "%s  %s" % [world.day_night.phase(), world.day_night.clock_text()]
 	var underground := world != null and world.is_player_underground()
 	var cores := state.cores_collected if state != null else 0
+	var total := state.total_cores if state != null else WorldState.DEFAULT_TOTAL_CORES
 	var pos := true_position()
 	return [
 		{"label": "STATUS", "value": status_text(), "color": status_color()},
-		{"label": "NÚCLEOS", "value": "%d/%d" % [cores, WorldState.TOTAL_CORES],
-			"color": CYAN if cores >= WorldState.TOTAL_CORES else ACCENT},
+		{"label": "NÚCLEOS", "value": "%d/%d" % [cores, total],
+			"color": CYAN if cores >= total else ACCENT},
 		{"label": "CICLO", "value": cycle, "color": ACCENT},
 		{"label": "CAMADA", "value": "SUBTERRÂNEO" if underground else "SUPERFÍCIE",
 			"color": CYAN if underground else TEXT},
@@ -664,8 +665,8 @@ func show_title(seed_value: int, has_save: bool, fullscreen_on: bool = false) ->
 		"title_a": "THE LIVING",
 		"title_b": "MACHINE",
 		"subtitle": "EXPLORAÇÃO PROCEDURAL · MEGAESTRUTURA VIVA",
-		"quote": "Ela ainda respira sob o concreto. Seis núcleos foram arrancados do coração da máquina. Dois caíram na escuridão.",
-		"objective": "RECUPERE OS 6 NÚCLEOS E REATIVE A MÁQUINA.",
+		"quote": "Ela ainda respira sob o concreto. Núcleos foram arrancados do coração da máquina. Alguns caíram na escuridão.",
+		"objective": "ENCONTRE OS NÚCLEOS E REATIVE A MÁQUINA.",
 		"buttons": buttons,
 		"footer": "WASD MOVER · SHIFT CORRER · E INTERAGIR · F LUZ · CLIQUE ATURDIR · TAB CARGA · M MAPA · Q OBJETIVO · ESC PAUSA",
 		"seed": seed_value,
@@ -735,7 +736,7 @@ func show_victory() -> void:
 		"eyebrow": "MÁQUINA ONLINE // FIM DO PROTÓTIPO",
 		"title_a": "A MÁQUINA",
 		"title_b": "DESPERTA",
-		"subtitle": "OS TRÊS NÚCLEOS GIRAM. ALGO IMENSO SE MOVE SOB O CONCRETO.",
+		"subtitle": "OS NÚCLEOS GIRAM. ALGO IMENSO SE MOVE SOB O CONCRETO.",
 		"body": "O coração volta a pulsar e o céu noturno se inclina sobre a megaestrutura. A expedição está concluída.",
 		"buttons": [
 			{"id": "after_win", "label": "CONTINUAR EXPLORANDO", "primary": true},

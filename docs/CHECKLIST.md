@@ -27,11 +27,11 @@ Rastreabilidade entre os critérios das atividades e o código deste protótipo.
 | Inventário modelo separado da UI | `inventory.gd` + `world_state.gd` | HUD só escuta `inventory_changed` |
 | Capacidade e empilhamento | `Inventory.CAPACITY = 12`, `stack_limit` | selftest › inventário |
 | Inventário cheio mantém item no chão | `WorldState.collect_item` + `world.gd` | selftest + mensagem na HUD |
-| Save JSON com semente, chaves, inventário, posição e arma | `WorldState.to_save` / `apply_save` | selftest › save (ida e volta, `has_weapon` e compatibilidade v1) |
-| Carregar reconstrói o mundo | `GameWorld.load_game` | playtest: mundo reconstruído, 6 núcleos, 25 chunks |
+| Save JSON com semente, chaves, inventário, posição, arma e total de núcleos | `WorldState.to_save` / `apply_save` | selftest › save (ida e volta, `has_weapon`, `total_cores` e compatibilidade v1) |
+| Carregar reconstrói o mundo | `GameWorld.load_game` | playtest: mundo reconstruído, total sorteado de núcleos, 25 chunks |
 | Estados da tabela | ver `README.md` › Estados exigidos | playtest cobre os principais |
 | Props importados em aglomerados determinísticos | `chunk_builder.gd` (`_build_props`), `chunk_manager.gd` (`_add_prop`), `asset_library.gd` (`spawn`) | playtest: 126 props importados no mundo, 125 props rasteiros sem flutuação (pior folga 0,00 m); selftest/import sem erros |
-| Dressagem da máquina e das cavernas | `world.gd` (`_build_machine_dressing`, `_build_entrance_dressing`) | pórtico, estoque, parede, monitor, passarela, tubulação, escada com trilhos e 6 pedestais dos encaixes; dressing repetido em cada caverna |
+| Dressagem da máquina e das cavernas | `world.gd` (`_build_machine_dressing`, `_build_entrance_dressing`) | pórtico, estoque, parede, monitor, passarela, tubulação, escada com trilhos e um pedestal por encaixe; dressing repetido em cada caverna |
 | Vegetação procedural | `vegetation_library.gd`, `vegetation.gdshader`, `chunk_builder.gd` (`_build_vegetation`), `chunk_manager.gd` (`_add_vegetation`) | playtest: 740 instâncias nos 25 chunks, 6 silhuetas, todas com malha/material e nenhuma flutuando (pior 0,00 m) |
 | Buraco negro PSX e gate noturno | `shaders/sky.gdshader` (`black_hole`, `deep`) | blocos de ~0,0135 rad, 5 faixas, anel de fótons duro; visível apenas com noite madura e sol abaixo do horizonte |
 | Registros de lore com persistência | `world.gd` (`_plan_lore`, `_build_lore`, `_read_lore`), `hud.gd` (`show_lore`), `main.gd` (`_on_lore_revealed`) | playtest: 5 registros instanciados, todos abrem e são arquivados |
@@ -42,7 +42,7 @@ Rastreabilidade entre os critérios das atividades e o código deste protótipo.
 | Requisito | Onde está | Evidência |
 |---|---|---|
 | Começo comunicado | `menu_screen.gd` + `hud.gd` (`show_title`), `main.gd` | terminal de título com objetivo, semente, botões e controles; **RETOMAR ÚLTIMO SAVE** e **CONTINUAR SESSÃO ATUAL** diferenciados |
-| Objetivo | 6 núcleos + máquina | `NÚCLEOS` na telemetria da pausa, seta sob `Q`, mapa `M` e encaixes |
+| Objetivo | 4 a 8 núcleos sorteados por semente + máquina | `NÚCLEOS x/y` na telemetria da pausa, seta sob `Q`, mapa `M` e encaixes |
 | Fim (vitória) | `world.gd` (`_activate_machine`), `hud.gd` (`show_victory`) | playtest: estado `WON` |
 | Fim (derrota) | queda, água tóxica, ataque do seeker, `show_death`, `respawn_player` | teste manual + código |
 | Inimigo | `seeker.gd`, `world.gd` (`_build_seekers`, `seeker_*`), `audio_director.gd` | playtest: 7 seekers (4 de superfície + 1 por caverna), IA suspensa e perigo 0 |
@@ -82,7 +82,7 @@ godot --headless --path . -- --playtest
 ## Pendências de entrega (não técnicas)
 
 - [x] Preencher nome/matrícula no README e no GDD: **Expedito Hebert — 20230041629**.
-- [ ] Gravar vídeo de até 5 minutos (terreno, chunks, três cavernas, coleta dos 6 núcleos, pistola/munição, construções, inventário, save/load, ciclo dia/noite, mapa e encontro com os seekers).
+- [ ] Gravar vídeo de até 5 minutos (terreno, chunks, três cavernas, coleta dos núcleos sorteados, pistola/munição, construções, inventário, save/load, ciclo dia/noite, mapa e encontro com os seekers).
 - [x] Gerar o PDF do GDD (3 a 6 páginas): `docs/TheLivingMachine_GDD.pdf` (6 páginas, A4). Regerar com `python tools/build_gdd_pdf.py`.
 - [ ] Postar o checkpoint da Atividade 3 no Discord, se ainda aplicável.
 - [ ] Revisar visualmente os screenshots em `screenshots/` (dia, crepúsculo, noite, `blackhole`, `lore`, seeker, mapa, título, `house`, `weapon`), o ícone pixel art e ajustar iluminação/cor se necessário.

@@ -16,9 +16,15 @@ const SAVE_PATH := "user://the_living_machine_save.json"
 const CAVE_DEPTH := 10.0
 const CAVE_CEILING := 8.0
 const SHAFT_HALF := 5.9
-const TOTAL_CORES := WorldState.TOTAL_CORES
 const CAVE_COUNT := 3
-const SURFACE_CORES := 4
+## O total de núcleos é sorteado por semente: nunca é uma constante de jogo.
+## A superfície recebe o restante depois de reservar de 2 a 3 para as cavernas.
+const MIN_TOTAL_CORES := 4
+const MAX_TOTAL_CORES := 8
+const MIN_UNDERGROUND_CORES := 2
+const MAX_UNDERGROUND_CORES := 3
+## Anéis de busca dos núcleos de superfície, do mais próximo ao mais distante.
+const SURFACE_CORE_RADII := [170.0, 300.0, 450.0, 620.0, 760.0, 900.0]
 const STUN_RANGE := 22.0
 const STUN_SECONDS := 3.4
 const START_CELLS := 0
@@ -235,7 +241,7 @@ func _plan(seed_value: int) -> void:
 	cave_rim_y = caves[0]["rim_y"]
 	cave_floor_y = caves[0]["floor_y"]
 
-	# 3. Núcleos: quatro na superfície e dois no fundo das cavernas.
+	# 3. Núcleos: a quantidade é sorteada pela semente (superfície + cavernas).
 	_plan_cores(seed_value)
 
 	# 4. Registros de lore espalhados longe do eixo principal.
@@ -246,17 +252,41 @@ func _plan(seed_value: int) -> void:
 	_plan_structures(seed_value)
 
 
-func _plan_cores(seed_value: int) -> void:
-	_cores.clear()
+## Sorteio determinístico do total de núcleos da semente. Fica separado para
+## que o plano do mundo e os testes usem exatamente a mesma regra.
+static func core_plan_for_seed(seed_value: int) -> Dictionary:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = seed_value * 17 + 31
-	var radii := [170.0, 300.0, 450.0, 620.0]
-	for i in SURFACE_CORES:
+	var total := rng.randi_range(MIN_TOTAL_CORES, MAX_TOTAL_CORES)
+	var max_underground := mini(MAX_UNDERGROUND_CORES, mini(CAVE_COUNT, total - 2))
+	var underground := rng.randi_range(MIN_UNDERGROUND_CORES, max_underground)
+	return {
+		"total": total,
+		"underground": underground,
+		"surface": total - underground,
+	}
+
+
+func _plan_cores(seed_value: int) -> void:
+	_cores.clear()
+	var plan := core_plan_for_seed(seed_value)
+	# Cada expedição tem um total diferente: 4 a 8 núcleos, dos quais 2 ou 3
+	# ficam no fundo das cavernas e o restante na superfície. O total é
+	# publicado no estado antes de qualquer coleta, para a HUD, os sockets da
+	# máquina e o save usarem exatamente o mesmo número.
+	var underground: int = plan["underground"]
+	var surface: int = plan["surface"]
+	var rng := RandomNumberGenerator.new()
+	rng.seed = seed_value * 17 + 31
+
+	for i in surface:
 		var found := Vector3.ZERO
 		var ok := false
+		var base_radius: float = SURFACE_CORE_RADII[
+			mini(i, SURFACE_CORE_RADII.size() - 1)]
 		for attempt in 90:
 			var angle := rng.randf() * TAU
-			var radius: float = radii[i] * (0.88 + 0.24 * rng.randf())
+			var radius: float = base_radius * (0.88 + 0.24 * rng.randf())
 			var x := machine_pos.x + cos(angle) * radius
 			var z := machine_pos.z + sin(angle) * radius
 			if not _clear_of_caves(Vector2(x, z), 18.0):
@@ -280,8 +310,8 @@ func _plan_cores(seed_value: int) -> void:
 			ok = true
 			break
 		if not ok:
-			var emergency_angle := TAU * float(i) / float(SURFACE_CORES) + 0.6
-			found = machine_pos + Vector3(cos(emergency_angle), 0.0, sin(emergency_angle)) * radii[i]
+			var emergency_angle := TAU * float(i) / float(surface) + 0.6
+			found = machine_pos + Vector3(cos(emergency_angle), 0.0, sin(emergency_angle)) * base_radius
 			found.y = field.height_at(found.x, found.z) + 1.1
 			push_warning("Núcleo %d em posição de emergência (mapa difícil)." % i)
 		_cores.append({
@@ -291,8 +321,16 @@ func _plan_cores(seed_value: int) -> void:
 			"underground": false,
 		})
 
-	# Dois núcleos subterrâneos, um na primeira caverna e outro na mais distante.
-	for cave_index in [0, CAVE_COUNT - 1]:
+	# Um núcleo subterrâneo por caverna sorteada, distribuídos da primeira à
+	# mais distante para que a busca não se concentre num único poço.
+	var cave_indices: Array[int] = []
+	for j in underground:
+		if underground <= 1:
+			cave_indices.append(0)
+		else:
+			cave_indices.append(
+				int(round(float(j) * float(CAVE_COUNT - 1) / float(underground - 1))))
+	for cave_index in cave_indices:
 		var entry: Dictionary = caves[cave_index]
 		var generator: CaveGenerator = entry["generator"]
 		var cave_cells := generator.cells_by_distance()
@@ -309,6 +347,9 @@ func _plan_cores(seed_value: int) -> void:
 			"underground": true,
 			"cave_index": cave_index,
 		})
+
+	# Fonte da verdade para HUD, sockets e save neste mundo.
+	state.set_total_cores(_cores.size())
 
 
 ## Cinco registros fixos por semente (carta, pixação, estátua, maquete e diário).
@@ -722,8 +763,8 @@ func find_interaction(from: Vector3, forward: Vector3) -> Dictionary:
 		var dist := from.distance_to(center)
 		if dist < 8.5:
 			var prompt := "[E]  REATIVAR A MÁQUINA"
-			if state.cores_collected < TOTAL_CORES:
-				prompt = "MÁQUINA INERTE — NÚCLEOS %d/%d" % [state.cores_collected, TOTAL_CORES]
+			if state.cores_collected < state.total_cores:
+				prompt = "MÁQUINA INERTE — NÚCLEOS %d/%d" % [state.cores_collected, state.total_cores]
 			best = {"kind": "machine", "node": _machine_node, "prompt": prompt}
 			best_score = dist
 
@@ -820,19 +861,19 @@ func _collect_core(node: ItemPickup) -> void:
 				return
 			node.queue_free()
 			_cores.remove_at(i)
-			cores_changed.emit(state.cores_collected, TOTAL_CORES)
-			message.emit("NÚCLEO %d/%d RECUPERADO" % [state.cores_collected, TOTAL_CORES])
+			cores_changed.emit(state.cores_collected, state.total_cores)
+			message.emit("NÚCLEO %d/%d RECUPERADO" % [state.cores_collected, state.total_cores])
 			AudioDirector.play("core", -7.0)
 			_update_sockets()
 			save_game(false)
-			if state.cores_collected >= TOTAL_CORES:
+			if state.cores_collected >= state.total_cores:
 				message.emit("A MÁQUINA REAGE — VOLTE AO NÚCLEO CENTRAL")
 			return
 
 
 func _activate_machine() -> void:
-	if state.cores_collected < TOTAL_CORES:
-		message.emit("FALTAM %d NÚCLEOS" % (TOTAL_CORES - state.cores_collected))
+	if state.cores_collected < state.total_cores:
+		message.emit("FALTAM %d NÚCLEOS" % (state.total_cores - state.cores_collected))
 		AudioDirector.play("ui_deny", -12.0)
 		return
 	message.emit("A MÁQUINA DESPERTA")
@@ -1162,7 +1203,7 @@ func load_game() -> bool:
 	player.set_active(player.input_enabled)
 	message.emit("PROGRESSO CARREGADO")
 	AudioDirector.play("load", -12.0)
-	cores_changed.emit(state.cores_collected, TOTAL_CORES)
+	cores_changed.emit(state.cores_collected, state.total_cores)
 	health_changed.emit(state.health)
 	return true
 
@@ -2048,10 +2089,10 @@ class BuildNodes:
 		_add_box(w._machine_node, Vector3(0.0, 9.1, 0.0), Vector3(5.4, 0.9, 5.4), Color(0.26, 0.255, 0.24), 0.4, true)
 		_add_box(w._machine_node, Vector3(0.0, 10.2, 0.0), Vector3(1.4, 1.4, 1.4), Color(0.42, 0.41, 0.38), 0.25, true)
 
-		# Seis encaixes de núcleo ao redor da base, cada um sobre um pedestal
-		# que nasce no topo da laje (nada flutua).
-		for i in TOTAL_CORES:
-			var angle := TAU * float(i) / float(TOTAL_CORES) - PI * 0.5
+		# Encaixes de núcleo ao redor da base, um por núcleo da expedição,
+		# cada um sobre um pedestal que nasce no topo da laje (nada flutua).
+		for i in w.state.total_cores:
+			var angle := TAU * float(i) / float(w.state.total_cores) - PI * 0.5
 			var support := _add_box(w._machine_node,
 				Vector3(cos(angle) * 3.7, 1.55, sin(angle) * 3.7),
 				Vector3(0.85, 1.0, 0.85), Color(0.24, 0.245, 0.23), 0.35, false)

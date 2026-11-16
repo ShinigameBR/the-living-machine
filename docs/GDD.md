@@ -9,9 +9,9 @@
 
 ## 1. Conceito
 
-*The Living Machine* é um jogo curto de exploração em primeira pessoa que se passa em uma megaestrutura de concreto tomada por vegetação, onde uma máquina central ainda pulsa. O jogador acorda diante dela sem instruções além de um objetivo simples: seis núcleos de energia foram espalhados pelo terreno e pelas cavernas da estrutura. Explorando um mundo gerado por código, consultando o mapa, segurando `Q` para ver a direção do objetivo e administrando a própria integridade, o jogador precisa recuperar os seis núcleos e voltar ao núcleo central para reativar a máquina. Pelo caminho, cinco registros — carta, pixação, estátua, maquete e diário — revelam o que a máquina faz e por que alguém tentou desligá-la. O jogo é sobre **orientação, escala e retorno**: cada partida produz um mapa novo, e o caminho de volta importa tanto quanto a ida.
+*The Living Machine* é um jogo curto de exploração em primeira pessoa que se passa em uma megaestrutura de concreto tomada por vegetação, onde uma máquina central ainda pulsa. O jogador acorda diante dela sem instruções além de um objetivo simples: núcleos de energia foram espalhados pelo terreno e pelas cavernas da estrutura. Explorando um mundo gerado por código, consultando o mapa, segurando `Q` para ver a direção do objetivo e administrando a própria integridade, o jogador precisa recuperar os núcleos e voltar ao núcleo central para reativar a máquina. Pelo caminho, cinco registros — carta, pixação, estátua, maquete e diário — revelam o que a máquina faz e por que alguém tentou desligá-la. O jogo é sobre **orientação, escala e retorno**: cada partida produz um mapa novo, e o caminho de volta importa tanto quanto a ida.
 
-A estética é PSX: baixa resolução interna, dithering, quantização de cor, vertex snapping, névoa densa e silhuetas de concreto. O post-process cobre o mundo 3D; a interface recebe uma passada PSX própria e mais suave, aplicada via `CanvasGroup`, para manter o clima sem sacrificar a leitura dos textos pequenos. O mundo combina terreno, três cavernas, água e vegetação gerados por código com props PSX importados — pilares, vigas, caixotes, barris, tubulações, monitores, lâmpadas e móveis —, além de casas, um prédio de dois pavimentos e uma ruína montados com módulos do mesmo pacote. A tensão vem do terreno, da queda, da água tóxica, da distância e de sete criaturas cegas que caçam por som: **The Rumbling Seeker**. A pistola dá ao jogador uma resposta limitada: compra tempo, mas não mata.
+A estética é PSX: baixa resolução interna, dithering, quantização de cor, vertex snapping, névoa densa e silhuetas de concreto. O post-process cobre o mundo 3D; a interface recebe uma passada PSX própria via `CanvasGroup` (dither Bayer, 16 níveis e scanlines na grade lógica), para manter o clima sem sacrificar a leitura dos textos pequenos. O mundo combina terreno, três cavernas, água e vegetação gerados por código com props PSX importados — pilares, vigas, caixotes, barris, tubulações, monitores, lâmpadas e móveis —, além de casas, um prédio de dois pavimentos e uma ruína montados com módulos do mesmo pacote. A tensão vem do terreno, da queda, da água tóxica, da distância e de sete criaturas cegas que caçam por som: **The Rumbling Seeker**. A pistola dá ao jogador uma resposta limitada: compra tempo, mas não mata.
 
 ---
 
@@ -48,15 +48,15 @@ Não há progressão por níveis: o jogo é um protótipo de exploração e reto
 6. **Voltar** à máquina central com os núcleos — o caminho de volta é parte do desafio.
 7. **Reativar** a máquina e encerrar (ou continuar explorando).
 
-O ciclo se repete seis vezes, uma por núcleo, com o raio de busca aumentando. Quatro núcleos ficam na superfície, em anéis cada vez mais distantes; dois ficam no fundo de cavernas, forçando a troca do horizonte pela escuridão. A cada coleta, um encaixe da máquina se acende, dando progresso visível mesmo à distância.
+O ciclo se repete uma vez por núcleo, com o raio de busca aumentando. Cada semente sorteia de 4 a 8 núcleos: de 2 a 3 ficam no fundo de cavernas, forçando a troca do horizonte pela escuridão, e o restante se espalha pela superfície em anéis cada vez mais distantes. A cada coleta, um encaixe da máquina se acende, dando progresso visível mesmo à distância.
 
 ---
 
 ## 5. Objetivo e fim
 
-**Objetivo:** recuperar os **6 núcleos** e interagir com a máquina central.
+**Objetivo:** recuperar todos os **núcleos** da expedição e interagir com a máquina central. O menu não revela a quantidade: o total é sorteado pela semente e aparece apenas no progresso (`NÚCLEOS x/y`) depois do início.
 
-**Vitória:** com 6/6 núcleos, a interação com a máquina dispara a sequência final (tela “A Máquina Desperta”). O jogador pode continuar explorando ou iniciar uma nova partida com outra semente.
+**Vitória:** com todos os núcleos coletados, a interação com a máquina dispara a sequência final (tela “A Máquina Desperta”). O jogador pode continuar explorando ou iniciar uma nova partida com outra semente.
 
 **Nova expedição:** no terminal, o botão **NOVA EXPEDIÇÃO (SEMENTE)** abre um campo numérico (1–99999999) com validação, botão de semente aleatória e cancelamento. A semente escolhida reconstrói terreno, cavernas, itens e máquina; a mesma semente reproduz exatamente o mesmo mundo. Quando há um autosave, **RETOMAR ÚLTIMO SAVE** carrega o JSON do disco e **CONTINUAR SESSÃO ATUAL** retoma o mundo em memória sem recarregar o save.
 
@@ -70,9 +70,9 @@ O ciclo se repete seis vezes, uma por núcleo, com o raio de busca aumentando. Q
 
 A progressão é **espacial e informacional**, não numérica:
 
-- **Raio de exploração:** os quatro núcleos de superfície ficam em anéis de ~170 m, ~300 m, ~450 m e ~620 m da máquina; os outros dois ficam no fundo da primeira e da caverna mais distante, exigindo descer e voltar pelo elevador.
+- **Raio de exploração:** os núcleos de superfície ficam em anéis de ~170 m a ~900 m da máquina, um por anel; de 2 a 3 núcleos ficam no fundo de cavernas sorteadas, exigindo descer e voltar pelo elevador.
 - **Leitura do mundo:** o jogador aprende a usar a silhueta da máquina, a megaestrutura no céu e as faixas de vegetação como bússola, com o mapa e o indicador `Q` como apoio discreto.
-- **Estado da máquina:** cada núcleo coletado acende um dos seis encaixes e muda a cor do núcleo central; com 6/6, a máquina “reage”.
+- **Estado da máquina:** cada núcleo coletado acende um dos encaixes (um por núcleo da expedição) e muda a cor do núcleo central; com o total completo, a máquina “reage”.
 - **Inventário:** a sucata ocupa slots e cura 2 de vida; a munição alimenta a pistola. O jogador aprende a equilibrar espaço, cura e munição.
 - **Risco:** quanto mais longe, maior a chance de queda, de atravessar água ou de cruzar a rota de um seeker; a volta fica mais tensa.
 
@@ -96,9 +96,9 @@ Não há upgrades, níveis ou desbloqueios. A mudança percebida é o mapa sendo
 - **Inventário:** 12 slots, pilhas de 99 (sucata e munição) e 1 (núcleo); coleta falha com aviso se estiver cheio, e o item continua no chão.
 - **Integridade:** dano de queda proporcional ao excesso de velocidade; água tóxica drena vida continuamente.
 - **Cura:** coletar sucata recupera 2 de integridade.
-- **Navegação:** mapa `M` com miniatura topográfica, grade de 50 m, escala, lista de alvos e coordenadas verdadeiras. A mira de quatro cantoneiras só aparece depois que o jogador pega a pistola; ao mirar algo interativo ela se abre e muda para âmbar. `Q` abre uma bússola graduada ao redor da mira, com seta e pílula de nome/distância do objetivo mais próximo. Bússola, radar e minimapa permanentes foram removidos. Não há feixes de luz no mundo. O mapa acompanha o jogador e amplia o alcance para continuar mostrando os seis núcleos e as três cavernas.
+- **Navegação:** mapa `M` com miniatura topográfica, grade de 50 m, escala, lista de alvos e coordenadas verdadeiras. A mira de quatro cantoneiras só aparece depois que o jogador pega a pistola; ao mirar algo interativo ela se abre e muda para âmbar. `Q` abre uma bússola graduada ao redor da mira, com seta e pílula de nome/distância do objetivo mais próximo. Bússola, radar e minimapa permanentes foram removidos. Não há feixes de luz no mundo. O mapa acompanha o jogador e amplia o alcance para continuar mostrando os núcleos e as três cavernas.
 - **Elevadores das cavernas:** cada poço tem sua própria plataforma no fundo, que devolve o jogador à entrada correspondente.
-- **Salvar/carregar:** autosave ao coletar núcleo, `F5` manual, `F9` carrega; JSON com semente, chaves, inventário, vida, tempo, posse da pistola e posição global. Saves antigos assumem a arma em punho.
+- **Salvar/carregar:** autosave ao coletar núcleo, `F5` manual, `F9` carrega; JSON com semente, chaves, inventário, vida, tempo, posse da pistola, total de núcleos e posição global. Saves antigos assumem a arma em punho e mantêm o total planejado pela semente.
 - **Pausa e reinício:** `Esc` pausa; `R` reinicia na vitória/morte.
 - **Menus:** terminal de bordo com botões para título, pausa, morte e vitória, navegável por mouse ou teclado, com **diálogo para digitar a semente** (1–99999999) e botão de semente aleatória. `F11` ou o botão **TELA CHEIA** alternam o modo de janela sem alterar a resolução interna.
 - **Telemetria na pausa:** `Esc` reúne STATUS, NÚCLEOS, CICLO, CAMADA e POSIÇÃO, além dos controles completos no rodapé.
@@ -121,7 +121,7 @@ O mundo é dividido em chunks de 96 m, sempre 25 ao redor do jogador (`load_radi
 
 ### 8.3 Cavernas por autômato celular
 
-Três cavernas usam grade 46×38, 5 iterações de Moore, flood fill para manter a maior região e corredor garantido a partir do centro. **Efeito no gameplay:** dois núcleos exigem uma mudança de linguagem — o jogador troca o horizonte pela escuridão, usa a lanterna e precisa encontrar a saída de poços diferentes. Cada caverna é um clímax de orientação e tem sua própria criatura.
+Três cavernas usam grade 46×38, 5 iterações de Moore, flood fill para manter a maior região e corredor garantido a partir do centro. **Efeito no gameplay:** de 2 a 3 núcleos exigem uma mudança de linguagem - o jogador troca o horizonte pela escuridão, usa a lanterna e precisa encontrar a saída de poços diferentes. Cada caverna é um clímax de orientação e tem sua própria criatura.
 
 ### 8.4 Itens por mapa de densidade com chave
 
@@ -170,10 +170,10 @@ Quatro construções por semente — duas casas térreas, um prédio de dois pav
 - Grade 5×5 de 25 chunks com malha e colisão próprias, sem costura.
 - Floating origin acima de 1000 m.
 - Três cavernas por autômato celular, cada uma com entrada, saída e elevador garantidos.
-- Seis núcleos (quatro na superfície, dois em cavernas) e máquina com seis encaixes.
+- Núcleos sorteados por semente (4 a 8; 2 ou 3 em cavernas) e máquina com um encaixe por núcleo.
 - Itens por densidade (sucata e munição), com chave e persistência.
 - Inventário com modelo separado da UI e atualização por eventos.
-- Save/load em JSON com semente, chaves, inventário, vida, posse da pistola e posição.
+- Save/load em JSON com semente, chaves, inventário, vida, posse da pistola, total de núcleos e posição.
 - Início, objetivo, vitória, derrota e reinício.
 - HUD, lanterna (inicia desligada), jogador desarmado, pistola coletável com munição, água tóxica com flutuação, dano de queda e elevadores.
 - Ciclo dia/noite com céu noturno procedural (buraco negro, lua, megaestrutura).
@@ -221,7 +221,7 @@ Quatro construções por semente — duas casas térreas, um prédio de dois pav
 | Estruturas ou props flutuando no terreno | Poucas ruínas por chunk, só em encostas suaves, pegada amostrada e sapata enterrada até o ponto mais baixo; props apoiam a base no mínimo da pegada, enterram alguns centímetros e inclinam o visual conforme o declive. |
 | Noite escura demais ou ilegível | Luz ambiente mínima, lua, céu com marcos e lanterna de 46 m; `T` permite testar o ciclo rapidamente. |
 | Seeker injusto ou invisível demais | Detecção maior à noite, mas limitada a 31 m; rugido posicional, status `ALERTA`/`PERIGO` na HUD, recarga de ataque de 1,35 s, pistola com atordoamento de 3,4 s como escape limitado e possibilidade de desligar a IA nos testes. |
-| Escopo grande demais | Protótipo com três cavernas, seis núcleos, quatro construções, pistola e um único tipo de inimigo, mas com distribuição em várias cópias. |
+| Escopo grande demais | Protótipo com três cavernas, 4 a 8 núcleos sorteados, quatro construções, pistola e um único tipo de inimigo, mas com distribuição em várias cópias. |
 
 ---
 

@@ -7,11 +7,15 @@ signal inventory_changed
 signal cores_changed(collected: int, total: int)
 
 const SAVE_VERSION := 2
-const TOTAL_CORES := 6
+## Total planejado para o mundo atual. Deixa de ser uma constante: cada
+## semente sorteia quantos núcleos existem, e o plano do mundo escreve aqui
+## antes de qualquer coleta ou leitura da HUD.
+const DEFAULT_TOTAL_CORES := 6
 
 var world_seed: int = 0
 var collected: Dictionary = {}
 var inventory := Inventory.new()
+var total_cores: int = DEFAULT_TOTAL_CORES
 var cores_collected: int = 0
 var health: float = 100.0
 var elapsed: float = 0.0
@@ -35,7 +39,14 @@ func reset(seed_value: int) -> void:
 	has_weapon = false
 	inventory.clear()
 	inventory_changed.emit()
-	cores_changed.emit(cores_collected, TOTAL_CORES)
+	cores_changed.emit(cores_collected, total_cores)
+
+
+## O plano do mundo sorteia o total a partir da semente; guardar no estado
+## mantém HUD, sockets e save alinhados ao mesmo número.
+func set_total_cores(value: int) -> void:
+	total_cores = maxi(1, value)
+	cores_changed.emit(cores_collected, total_cores)
 
 
 func is_collected(key: String) -> bool:
@@ -64,7 +75,7 @@ func collect_core(key: String) -> bool:
 		return false
 	mark_collected(key)
 	cores_collected += 1
-	cores_changed.emit(cores_collected, TOTAL_CORES)
+	cores_changed.emit(cores_collected, total_cores)
 	return true
 
 
@@ -92,6 +103,7 @@ func to_save(player_position: Vector3) -> Dictionary:
 		"collected": collected.keys(),
 		"inventory": inventory.serialize(),
 		"cores": cores_collected,
+		"total_cores": total_cores,
 		"health": health,
 		"elapsed": elapsed,
 		"has_weapon": has_weapon,
@@ -106,10 +118,13 @@ func apply_save(data: Dictionary) -> void:
 	for key in data.get("collected", []):
 		collected[str(key)] = true
 	inventory.deserialize(data.get("inventory", []))
+	# Saves antigos não tinham o campo: nesse caso o plano do mundo (mesma
+	# semente) já definiu o total antes de apply_save.
+	total_cores = int(data.get("total_cores", total_cores))
 	cores_collected = int(data.get("cores", 0))
 	health = float(data.get("health", 100.0))
 	elapsed = float(data.get("elapsed", 0.0))
 	# Saves da versão 1 sempre tinham a arma em punho.
 	has_weapon = bool(data.get("has_weapon", version < 2))
 	inventory_changed.emit()
-	cores_changed.emit(cores_collected, TOTAL_CORES)
+	cores_changed.emit(cores_collected, total_cores)

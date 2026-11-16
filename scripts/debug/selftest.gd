@@ -13,6 +13,7 @@ static func run() -> bool:
 	_test_items_deterministic()
 	_test_cave_connectivity()
 	_test_inventory()
+	_test_core_plan()
 	_test_save_roundtrip()
 	print("--- %d falha(s) ---" % _failures)
 	return _failures == 0
@@ -172,11 +173,37 @@ static func _test_inventory() -> void:
 	_check(not collected and not state.is_collected("k1"), "coleta falha com inventário cheio")
 
 
+static func _test_core_plan() -> void:
+	print("[núcleos por semente]")
+	var totals := {}
+	var valid := true
+	for seed_value in range(1, 33):
+		var plan := GameWorld.core_plan_for_seed(seed_value)
+		var total := int(plan["total"])
+		var underground := int(plan["underground"])
+		var surface := int(plan["surface"])
+		totals[total] = true
+		if total < GameWorld.MIN_TOTAL_CORES or total > GameWorld.MAX_TOTAL_CORES:
+			valid = false
+		if (surface < 2
+				or underground < GameWorld.MIN_UNDERGROUND_CORES
+				or underground > GameWorld.MAX_UNDERGROUND_CORES):
+			valid = false
+		if surface + underground != total:
+			valid = false
+	_check(valid, "plano de núcleos respeita superfície + cavernas")
+	_check(totals.size() >= 3, "sementes variam o total de núcleos (%d valores)" % totals.size())
+	var repeat_a := GameWorld.core_plan_for_seed(4242)
+	var repeat_b := GameWorld.core_plan_for_seed(4242)
+	_check(repeat_a == repeat_b, "mesma semente = mesmo plano de núcleos")
+
+
 static func _test_save_roundtrip() -> void:
 	print("[save]")
 	var state := WorldState.new(31415)
 	state.collect_item("k2", "sucata", 3)
 	state.collect_core("core:31415:0")
+	state.set_total_cores(7)
 	state.health = 42.0
 	state.elapsed = 12.5
 	var data := state.to_save(Vector3(10.0, 20.0, 30.0))
@@ -187,6 +214,7 @@ static func _test_save_roundtrip() -> void:
 	_check(loaded.collected.has("k2"), "chaves coletadas restauradas")
 	_check(loaded.inventory.count("sucata") == 3, "inventário restaurado")
 	_check(loaded.cores_collected == 1, "núcleos restaurados")
+	_check(loaded.total_cores == 7, "total sorteado de núcleos restaurado")
 	_check(is_equal_approx(loaded.health, 42.0), "vida restaurada")
 	_check(is_equal_approx(loaded.elapsed, 12.5), "tempo restaurado")
 
@@ -213,4 +241,6 @@ static func _test_save_roundtrip() -> void:
 	var legacy_state := WorldState.new(0)
 	legacy_state.apply_save(legacy)
 	_check(legacy_state.has_weapon, "save v1 assume a arma em punho")
+	_check(legacy_state.total_cores == WorldState.DEFAULT_TOTAL_CORES,
+		"save v1 mantém o total padrão até o mundo replanejar")
 	_check(is_equal_approx(legacy_state.health, 80.0), "save v1 mantém vida")

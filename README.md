@@ -2,7 +2,7 @@
 
 Protótipo de exploração em primeira pessoa com mundo procedural e estética PSX, feito em **Godot 4.7.2** (GL Compatibility).
 
-> A máquina ainda respira. Recupere os seis núcleos espalhados pelo terreno e pelas três cavernas e reative o núcleo central. Algo cego e faminto patrulha as ruínas — encontre a pistola e cada tiro apenas compra tempo.
+> A máquina ainda respira. Recupere os núcleos espalhados pelo terreno e pelas três cavernas e reative o núcleo central. Algo cego e faminto patrulha as ruínas — encontre a pistola e cada tiro apenas compra tempo.
 
 O cenário combina terreno, três cavernas, água e vegetação gerados por código com props PSX importados (pilares, vigas, caixotes, barris, tubulações, monitores, lâmpadas, móveis etc.), casas, um prédio de dois pavimentos e uma ruína montados com módulos do pacote. O inimigo é **The Rumbling Seeker**. Cinco registros de lore — carta, pixação, estátua, maquete e diário — espalham pistas pela megaestrutura.
 
@@ -64,9 +64,9 @@ Binário exportado (quando gerado): `build/windows/TheLivingMachine.exe`.
 
 - **Início:** terminal de título com objetivo, semente, controles e botões para iniciar. A lanterna começa **desligada** e o jogador começa **desarmado e sem munição**. A pistola está sobre uma bancada improvisada a poucos metros do spawn; ao coletá-la, o jogador recebe **12 munições**. **RETOMAR ÚLTIMO SAVE** reconstrói o mundo a partir do autosave em disco; **CONTINUAR SESSÃO ATUAL** volta ao mundo em memória sem carregar o save; **NOVA EXPEDIÇÃO (SEMENTE)** gera outro mundo.
 - **Nova expedição com semente digitada:** o botão **NOVA EXPEDIÇÃO (SEMENTE)** abre um diálogo onde o jogador digita de 1 a 99999999, pode sortear uma semente aleatória ou cancelar. A semente escolhida reconstrói terreno, caverna, itens e máquina de forma determinística.
-- **Loop:** explorar → consultar o **mapa `M`** e segurar **`Q`** para ver a seta e a distância do objetivo → coletar **6 núcleos** (quatro na superfície, dois no fundo de cavernas) → voltar à máquina central → interagir.
+- **Loop:** explorar → consultar o **mapa `M`** e segurar **`Q`** para ver a seta e a distância do objetivo → coletar os **núcleos** (4 a 8 por semente, com 2 ou 3 no fundo de cavernas) → voltar à máquina central → interagir.
 - **Registros de lore:** cinco pontos fixos por semente (carta, pixação, estátua, maquete e diário) ficam longe do eixo principal. `E` abre o painel de leitura; o registro é arquivado no save e pode ser fechado com `E`, `Esc` ou `Tab`.
-- **Vitória:** com 6/6 núcleos, interagir com a máquina dispara a tela final. É possível continuar explorando ou iniciar nova partida.
+- **Vitória:** com todos os núcleos coletados, interagir com a máquina dispara a tela final. É possível continuar explorando ou iniciar nova partida.
 - **Inimigo:** quatro **The Rumbling Seeker** patrulham a superfície e um quinto habita **cada uma das três cavernas** (7 no total). Eles são cegos, mas ouvem o jogador: detectam mais longe à noite e atacam ao encostar. O status no HUD muda para `ALERTA`/`PERIGO` conforme a proximidade.
 - **Pistola e munição:** a pistola é um item único encontrado perto do spawn; antes dela, o clique esquerdo não dispara. O disparo é um hitscan de 22 m que **atordoa** o Seeker por 3,4 s, sem matá-lo; cada tiro gasta uma munição. Munições também aparecem nos chunks, ao lado da sucata, e dentro das casas, do prédio e da ruína.
 - **Derrota:** vida chega a 0 por queda (> 20 m/s no impacto), pela água tóxica ou pelos ataques do seeker. A tela de morte permite tentar de novo; o inventário e os itens já coletados permanecem, a vida volta a 100.
@@ -222,8 +222,8 @@ Arquivo: `user://the_living_machine_save.json` (`%APPDATA%\Godot\app_userdata\Th
 - **Segurar `Q`** mostra temporariamente uma **bússola ao redor da mira**: anel graduado, seta para o objetivo mais próximo e uma pílula central com nome e distância. Soltar a tecla esconde tudo.
 - O **mapa `M`** continua disponível: miniatura topográfica do terreno, grade de 50 m, escala, lista de alvos, posição do jogador, coordenadas verdadeiras e estado (superfície/subterrâneo, hora).
 - Cada tipo de alvo tem uma forma própria: losango para núcleos, triângulo para as cavernas, quadrado para a máquina.
-- O mapa é norte-para-cima, usa a posição verdadeira (não a renderizada), acompanha o jogador em passos de 32 m e amplia o alcance em faixas de 300 a 1000 m para continuar mostrando os seis núcleos e as três cavernas.
-- A HUD prioriza a máquina somente quando os 6 núcleos já foram coletados.
+- O mapa é norte-para-cima, usa a posição verdadeira (não a renderizada), acompanha o jogador em passos de 32 m e amplia o alcance em faixas de 300 a 1000 m para continuar mostrando os núcleos e as três cavernas.
+- A HUD prioriza a máquina somente quando todos os núcleos já foram coletados.
 
 ### 12. Telas e menus
 
@@ -314,12 +314,12 @@ Modelos e texturas usados no protótipo (todos com filtro *nearest*):
 # Sistemas procedurais: ruído, costura, itens, caverna, inventário, save
 godot --headless --path . -- --selftest
 
-# Fluxo jogável completo: spawn, pistola, 6 núcleos, vitória, save/load, floating
+# Fluxo jogável completo: spawn, pistola, núcleos sorteados, vitória, save/load, floating
 # origin, estruturas, elevador e respawn após o deslocamento de origem
 godot --headless --path . -- --playtest
 ```
 
-Resultado atual: **SELFTEST: OK (0 falhas)** e **PLAYTEST: OK (0 falhas)**. O playtest também confere 740 instâncias de vegetação nos 25 chunks com as seis silhuetas, os 5 registros de lore, as 8 animações do seeker, 7 seekers (4 de superfície + 1 por caverna), 3 cavernas, 6 pedestais sob os encaixes da máquina, 4 construções (124 módulos, 1 rampa) e o ciclo de coletar a pistola/atirar/gastar munição.
+Resultado atual: **SELFTEST: OK (0 falhas)** e **PLAYTEST: OK (0 falhas)**. O playtest também confere 740 instâncias de vegetação nos 25 chunks com as seis silhuetas, os 5 registros de lore, as 8 animações do seeker, 7 seekers (4 de superfície + 1 por caverna), 3 cavernas, um pedestal sob cada encaixe da máquina (o total é sorteado pela semente), 4 construções (124 módulos, 1 rampa) e o ciclo de coletar a pistola/atirar/gastar munição.
 
 Screenshots (gerados com o jogo em execução):
 
@@ -417,7 +417,7 @@ python tools/build_icon.py
 
 | GDD | Implementado | Motivo |
 |---|---|---|
-| Escopo mínimo com 3 núcleos, máquina e caverna | Entregue e ampliado: 6 núcleos, 3 cavernas, 7 seekers e pistola com munição | — |
+| Escopo mínimo com 3 núcleos, máquina e caverna | Entregue e ampliado: 4 a 8 núcleos por semente, 3 cavernas, 7 seekers e pistola com munição | — |
 | Escopo desejável com áudio, clima e inimigos | Áudio procedural e 7 seekers implementados; clima não | O seeker foi integrado como ameaça principal; clima fica como próximo passo |
 | Múltiplas cavernas | Três cavernas por mundo, com elevador e criatura próprios | Amplia o raio de exploração e usa o mesmo gerador com sementes distintas |
 | Texturas procedurais em todos os materiais | Terreno, água, céu e efeitos procedurais; props usam texturas PSX importadas | Mantém identidade PSX e aproveita os pacotes escolhidos |
