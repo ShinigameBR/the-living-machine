@@ -189,9 +189,11 @@ Arquivo: `user://the_living_machine_save.json` (`%APPDATA%\Godot\app_userdata\Th
 
 ### 8. Estética PSX
 
-- Renderização interna fixa em 426×240 com upscale *nearest*; a janela pode ser redimensionada ou entrar em tela cheia (`F11`) sem alterar o enquadramento, o HUD ou os menus (letterbox 16:9 quando necessário).
+- O mundo 3D é renderizado num `SubViewport` fixo de 426×240 com upscale *nearest*; a janela pode ser redimensionada ou entrar em tela cheia (`F11`) sem alterar o enquadramento (letterbox 16:9 quando necessário).
+- A HUD e os menus vivem na janela raiz, fora do `SubViewport`: usam a mesma base lógica de 426×240, mas são rasterizados na resolução nativa da tela. Textos pequenos ficam nítidos e não sofrem o upscale do mundo.
+- A interface recebe um pós-process PSX próprio e mais suave (`CanvasGroup` + `shaders/ui_psx.gdshader`): dither, quantização em 32 níveis e scanlines discretas, sem vinheta e com força menor que o mundo. O texto continua legível.
+- Post-process do mundo aplicado somente ao `SubViewportContainer`: **dithering ordenado Bayer 4×4**, quantização em 28 níveis, vinheta, ruído e scanlines discretas.
 - Vertex snapping nos shaders de terreno, concreto, item e vegetação.
-- Post-process com **dithering ordenado Bayer 4×4**, quantização em 28 níveis, vinheta, ruído e scanlines discretas.
 - Terreno, água, céu e efeitos continuam sem texturas de imagem: granulação, ferrugem, musgo, juntas de concreto e ondas são procedurais. Os props importados usam as texturas originais dos pacotes, com filtro *nearest* e sem compressão para manter o look PSX.
 - **Assentamento no terreno:** cada prop amostra a pegada inteira, apoia a base no ponto mais baixo com leve enterramento e inclina o visual parcialmente para acompanhar o declive. A colisão permanece em pé; ruínas grandes já usam sapata enterrada.
 - Inspiração nos shaders públicos de PS1/PSX e no post PSX/CRT de [godotshaders.com](https://godotshaders.com/), reescritos para este projeto.
@@ -230,8 +232,8 @@ Arquivo: `user://the_living_machine_save.json` (`%APPDATA%\Godot\app_userdata\Th
 - **Telemetria na pausa:** o menu `Esc` reúne **STATUS** (seguro/alerta/perigo), **NÚCLEOS**, **CICLO** (fase + relógio), **CAMADA** (superfície/subterrâneo) e **POSIÇÃO** (X/Z/Y verdadeiros). Os controles completos ficam no rodapé da pausa.
 - **Diálogo de semente:** campo `LineEdit` com filtro numérico (1–99999999), botão de semente aleatória, validação com mensagem de erro, `Enter` confirma e `Esc`/botão cancela.
 - Navegação por mouse ou teclado (`Tab`/setas + `Enter`); os botões têm estados normal, hover, foco e pressionado, com sons de foco e seleção. O `SubViewportContainer` usa `MOUSE_FILTER_PASS`, então cliques e movimento chegam à interface e à câmera sem conflito.
-- Os menus são desenhados na resolução interna fixa de 426×240 junto com o resto do jogo, mantendo o look PSX. `F11` ou o botão **TELA CHEIA** alternam o modo de janela; a composição não muda porque a base lógica continua 426×240 e o upscale usa letterbox 16:9.
-- A **HUD de jogo é mínima**: painel de 96×42 no canto superior esquerdo com `STATUS`, `INTEGRIDADE` (barra de 84 px) e `MUNIÇÃO`; inventário de 280×132 sob demanda e retículo de quatro cantoneiras apenas quando a pistola está em punho, ampliado durante interação ou `Q`. Nada de bússola, radar, relógio ou dicas de tecla durante a exploração.
+- A HUD e os menus usam a base lógica de 426×240, mas são desenhados na janela raiz (fora do `SubViewport` do mundo), na resolução nativa da tela: o texto permanece nítido. Um `CanvasGroup` aplica à interface um pós-process PSX reduzido (dither, quantização em 32 níveis e scanlines discretas), separado do post-process do mundo. `F11` ou o botão **TELA CHEIA** alternam o modo de janela; a composição não muda porque a base lógica continua 426×240 e o upscale do mundo usa letterbox 16:9.
+- A **HUD de jogo é mínima**: painel de 96×42 no canto superior esquerdo com `STATUS`, `INTEGRIDADE` (barra de 84 px) e a linha `CARGA x | MUNIÇÃO y`, em que `CARGA` é a sucata e a munição só aparece depois que a pistola está em punho; inventário de 280×132 sob demanda e retículo de quatro cantoneiras apenas quando a pistola está em punho, ampliado durante interação ou `Q`. Nada de bússola, radar, relógio ou dicas de tecla durante a exploração.
 - O ícone do projeto (`icon.svg`, e `icon.ico` no executável) é **pixel art 32×32** autoral, ampliada em blocos nítidos: um núcleo âmbar num anel de concreto quebrado, com uma fenda ciano e sinais de vegetação — a mesma ideia do jogo numa silhueta que continua legível em tamanhos pequenos. `tools/build_icon.py` gera as duas versões a partir da mesma grade.
 - O nome e a matrícula do integrante aparecem apenas no README/GDD, não dentro do jogo.
 
@@ -260,6 +262,7 @@ Arquivo: `user://the_living_machine_save.json` (`%APPDATA%\Godot\app_userdata\Th
 - O jogador **começa desarmado**. Perto do spawn há uma bancada improvisada com a pistola, uma caixa de munição, um cigarro e um isqueiro. `E` coleta a arma, equipa o modelo, entrega **12 munições** e marca `weapon:0` no save; o item não reaparece depois do load.
 - **Hitscan de 22 m** a partir da câmera. Se acertar um Seeker, `Seeker.stun(3.4)` zera a velocidade, cancela a caça e mantém a criatura viva; o `AnimationPlayer` toca `Hit` e depois volta ao `Idle`.
 - **Munição:** cada disparo consome 1 munição do inventário. Sem arma ou sem munição, o disparo falha com som de negação. O jogador encontra munição nos chunks e em estoques dentro das construções.
+- Na HUD, o painel mostra `CARGA x | MUNIÇÃO y`; a parte da munição só entra na linha depois que a pistola está em punho, então o início da expedição exibe apenas `CARGA 0`.
 - O disparo toca `pistol_shot`, o impacto toca `pistol_impact` e um **tracer** curtíssimo (≈0,1 s) liga o cano ao ponto atingido, sem poluir a leitura PSX.
 - O consumo e a validação ficam em `GameWorld.fire_stun`, não no jogador, então o teste automatizado exercita o mesmo caminho do jogo.
 - A pistola **não mata** e não dá recompensa: ela serve para atravessar uma rota ou ganhar distância, mantendo o seeker como ameaça de posicionamento.

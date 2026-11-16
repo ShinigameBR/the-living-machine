@@ -792,7 +792,7 @@ func _collect_scrap(node: ItemPickup) -> void:
 func _collect_weapon(node: ItemPickup) -> void:
 	if not is_instance_valid(node) or state.has_weapon:
 		return
-	state.has_weapon = true
+	state.set_has_weapon(true)
 	state.mark_collected(WEAPON_PICKUP_KEY)
 	var added := START_AMMO
 	if START_AMMO > 0:

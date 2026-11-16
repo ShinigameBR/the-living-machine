@@ -20,6 +20,7 @@ const HEALTH_BAR_WIDTH := 84.0
 var state: WorldState
 var world: GameWorld
 
+var _ui_group: CanvasGroup
 var _root: Control
 var _status_panel: Panel
 var _scrap_label: Label
@@ -69,10 +70,22 @@ func bind(game_world: GameWorld) -> void:
 
 
 func _build() -> void:
+	# A interface inteira passa por um CanvasGroup com um pós-process PSX
+	# reduzido: dither, quantização e scanlines discretas sem perder a
+	# legibilidade dos textos, e sem tocar no mundo 3D.
+	_ui_group = CanvasGroup.new()
+	var material := ShaderMaterial.new()
+	material.shader = load("res://shaders/ui_psx.gdshader")
+	_ui_group.material = material
+	add_child(_ui_group)
+
 	_root = Control.new()
-	_root.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_root.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	add_child(_root)
+	_ui_group.add_child(_root)
+	var viewport := get_viewport()
+	if viewport != null:
+		viewport.size_changed.connect(_fit_root)
+	_fit_root()
 
 	_build_status()
 	_build_prompt()
@@ -89,6 +102,16 @@ func _build() -> void:
 	menu.seed_confirmed.connect(func(seed: int) -> void: new_world_requested.emit(seed))
 	_root.add_child(menu)
 	menu.visible = false
+
+
+## O CanvasGroup é um Node2D, portanto o Control raiz não resolve âncoras
+## contra a janela. A área lógica é aplicada manualmente.
+func _fit_root() -> void:
+	if _root == null:
+		return
+	var rect := get_viewport().get_visible_rect()
+	_root.position = Vector2.ZERO
+	_root.size = rect.size
 
 
 # --- status ----------------------------------------------------------------
@@ -136,9 +159,9 @@ func _build_status() -> void:
 	_health_fill.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	panel.add_child(_health_fill)
 
-	_scrap_label = _pos_label("MUNIÇÃO 0", 6, 6, 29, TEXT)
+	_scrap_label = _pos_label("CARGA 0", 6, 6, 29, TEXT)
 	panel.add_child(_scrap_label)
-	_scrap_label.size = Vector2(50, 9)
+	_scrap_label.size = Vector2(84, 9)
 
 
 func _build_prompt() -> void:
@@ -527,9 +550,18 @@ func is_map_open() -> bool:
 
 func _on_inventory_changed() -> void:
 	if _scrap_label != null and state != null:
-		_scrap_label.text = "MUNIÇÃO %d" % state.inventory.count("celula")
+		_scrap_label.text = _load_line()
 	if _inventory_open:
 		_refresh_inventory()
+
+
+## Linha compacta do painel. "CARGA" é a sucata acumulada; a munição só
+## aparece depois que o jogador pega a pistola.
+func _load_line() -> String:
+	var text := "CARGA %d" % state.inventory.count("sucata")
+	if state.has_weapon:
+		text += " | MUNIÇÃO %d" % state.inventory.count("celula")
+	return text
 
 
 func _refresh_inventory() -> void:

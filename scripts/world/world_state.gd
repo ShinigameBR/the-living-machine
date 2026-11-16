@@ -68,6 +68,15 @@ func collect_core(key: String) -> bool:
 	return true
 
 
+func set_has_weapon(value: bool) -> void:
+	if has_weapon == value:
+		return
+	has_weapon = value
+	# O HUD escuta o estado: equipar a arma muda a linha de carga mesmo quando
+	# a munição inicial não entra no inventário cheio.
+	inventory_changed.emit()
+
+
 func damage(amount: float) -> void:
 	health = clampf(health - amount, 0.0, 100.0)
 

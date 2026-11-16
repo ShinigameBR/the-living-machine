@@ -49,8 +49,11 @@ func _ready() -> void:
 	player = world.player
 	print("SEMENTE %d | MÁQUINA %s | CAVERNA %s" % [_seed, world.machine_pos, world.cave_entrance])
 
+	# A HUD fica na janela raiz, fora do SubViewport de 426×240: assim o texto
+	# é rasterizado na resolução real da tela e não sofre com o upscale do
+	# mundo nem com o post-process PSX aplicado ao 3D.
 	hud = GameHUD.new()
-	viewport.add_child(hud)
+	add_child(hud)
 	hud.bind(world)
 	hud.set_seed(_seed)
 	hud.set_flashlight(false)
@@ -77,16 +80,10 @@ func _ready() -> void:
 
 
 func _build_post_process() -> void:
-	var layer := CanvasLayer.new()
-	layer.layer = 5
-	var rect := ColorRect.new()
-	rect.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var material := ShaderMaterial.new()
 	material.shader = load("res://shaders/post_psx.gdshader")
-	rect.material = material
-	layer.add_child(rect)
-	viewport.add_child(layer)
+	material.set_shader_parameter("source_size", Vector2(viewport.size))
+	$Retro.material = material
 
 
 # --- estados ---------------------------------------------------------------
@@ -381,6 +378,8 @@ func _run_playtest() -> void:
 		"jogador começa desarmado")
 	_playtest_check(world.state.inventory.count("celula") == GameWorld.START_CELLS,
 		"munição inicial vazia (%d)" % world.state.inventory.count("celula"))
+	_playtest_check(hud._scrap_label.text == "CARGA 0",
+		"painel esconde MUNIÇÃO sem arma (%s)" % hud._scrap_label.text)
 	_playtest_check(world.cfg.load_radius == 2, "raio de carregamento = 2")
 	_playtest_check(world.chunks.chunks.size() == 25, "25 chunks carregados (%d)" % world.chunks.chunks.size())
 	var true_pos: Vector3 = player.global_position + world._origin_offset
@@ -414,6 +413,8 @@ func _run_playtest() -> void:
 	_playtest_check(world._weapon_pickup == null, "item da pistola removido do mundo")
 	_playtest_check(world.state.is_collected(GameWorld.WEAPON_PICKUP_KEY),
 		"coleta da pistola marcada no save")
+	_playtest_check(hud._scrap_label.text.begins_with("CARGA ") and "MUNIÇÃO" in hud._scrap_label.text,
+		"painel mostra CARGA e MUNIÇÃO com a arma (%s)" % hud._scrap_label.text)
 	hud.nav.set_focus(false)
 	hud.nav._objective_peek = false
 	_playtest_check(hud.nav.reticle_visible(), "mira aparece com a pistola em punho")
@@ -461,6 +462,12 @@ func _run_playtest() -> void:
 	_playtest_check(world.caves.size() == 3, "3 cavernas planejadas (%d)" % world.caves.size())
 
 	print("[hud]")
+	_playtest_check(hud.get_parent() == self,
+		"HUD desenha na janela raiz, fora do SubViewport")
+	_playtest_check($Retro.material is ShaderMaterial,
+		"post-process PSX aplicado somente ao mundo")
+	_playtest_check(hud._ui_group is CanvasGroup and hud._ui_group.material is ShaderMaterial,
+		"UI recebe pós-process PSX reduzido via CanvasGroup")
 	var status_panel: Panel = hud._status_panel
 	var status_right := hud._status_label.position.x + hud._status_label.size.x
 	_playtest_check(hud._status_label.get_theme_font_size("font_size") >= 6,
@@ -476,6 +483,12 @@ func _run_playtest() -> void:
 		"valor de integridade fica acima da barra")
 	_playtest_check(hud._scrap_label.position.y + hud._scrap_label.get_minimum_size().y <= status_panel.size.y - 2.0,
 		"linha de carga fica dentro do painel")
+	var load_text := hud._scrap_label.text
+	hud._scrap_label.text = "CARGA 99 | MUNIÇÃO 99"
+	var load_width := hud._scrap_label.get_minimum_size().x
+	hud._scrap_label.text = load_text
+	_playtest_check(hud._scrap_label.position.x + load_width <= status_panel.size.x - 4.0,
+		"linha CARGA | MUNIÇÃO cabe no painel (%.0f px)" % load_width)
 	var nav: NavHUD = hud.nav
 	nav.set_focus(false)
 	nav._objective_peek = false
@@ -1006,6 +1019,11 @@ func _start_shot_mode() -> void:
 				world.chunks.warmup(pos)
 				_face(player, Vector3(center.x, float(entry["height"]) + 1.4, center.y))
 			player.set_armed(true)
+			# A captura precisa refletir o estado de quem já pegou a pistola:
+			# a HUD só mostra MUNIÇÃO depois que a arma está em punho.
+			world.state.set_has_weapon(true)
+			if world.state.inventory.count(ChunkBuilder.CELL_ID) == 0:
+				world.state.inventory.add_item(ChunkBuilder.CELL_ID, GameWorld.START_AMMO)
 		_:
 			var pos := world._spawn_position()
 			player.teleport(pos)
