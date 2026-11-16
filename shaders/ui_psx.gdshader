@@ -1,7 +1,8 @@
 // Pós-process leve da interface. Roda no CanvasGroup da HUD, então afeta
 // apenas o desenho 2D da interface: o mundo 3D continua com o post-process
-// próprio no SubViewportContainer. A força é reduzida para não sacrificar a
-// leitura dos textos pequenos.
+// próprio no SubViewportContainer. A passada é curta (sem vinheta nem grão),
+// mas com dither e quantização fortes o bastante para a UI ler como PSX sem
+// sacrificar a leitura dos textos pequenos.
 //
 // No renderizador Compatibility o CanvasGroup entrega o conteúdo dos filhos
 // pelo backbuffer: é preciso ler com hint_screen_texture/SCREEN_UV (TEXTURE
@@ -9,9 +10,9 @@
 shader_type canvas_item;
 render_mode unshaded;
 
-uniform float color_levels : hint_range(8.0, 64.0) = 32.0;
-uniform float dither_strength : hint_range(0.0, 1.5) = 0.55;
-uniform float scanline_strength : hint_range(0.0, 0.2) = 0.04;
+uniform float color_levels : hint_range(8.0, 64.0) = 16.0;
+uniform float dither_strength : hint_range(0.0, 1.5) = 1.0;
+uniform float scanline_strength : hint_range(0.0, 0.2) = 0.10;
 // Grade lógica da tela; mantém o padrão de dither/scanlines alinhado ao mundo.
 uniform vec2 grid_size = vec2(426.0, 240.0);
 uniform sampler2D group_texture : hint_screen_texture, repeat_disable, filter_nearest;

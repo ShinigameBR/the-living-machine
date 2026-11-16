@@ -467,7 +467,7 @@ func _run_playtest() -> void:
 	_playtest_check($Retro.material is ShaderMaterial,
 		"post-process PSX aplicado somente ao mundo")
 	_playtest_check(hud._ui_group is CanvasGroup and hud._ui_group.material is ShaderMaterial,
-		"UI recebe pós-process PSX reduzido via CanvasGroup")
+		"UI recebe passe PSX próprio via CanvasGroup")
 	var status_panel: Panel = hud._status_panel
 	var status_right := hud._status_label.position.x + hud._status_label.size.x
 	_playtest_check(hud._status_label.get_theme_font_size("font_size") >= 6,
