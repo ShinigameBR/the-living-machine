@@ -3,9 +3,10 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://m8nibq45flk5"
-path="res://.godot/imported/pistol_mp_1_ammo_mp_1.png-7b158b3c7cea6e9b6fb2c7c6215646d2.ctex"
+path.s3tc="res://.godot/imported/pistol_mp_1_ammo_mp_1.png-7b158b3c7cea6e9b6fb2c7c6215646d2.s3tc.ctex"
 metadata={
-"vram_texture": false
+"imported_formats": ["s3tc_bptc"],
+"vram_texture": true
 }
 generator_parameters={
 "md5": "f0f841f62f3a299344a70b5b7cb7c698"
@@ -14,11 +15,11 @@ generator_parameters={
 [deps]
 
 source_file="res://assets/megapack/pistol_mp_1_ammo_mp_1.png"
-dest_files=["res://.godot/imported/pistol_mp_1_ammo_mp_1.png-7b158b3c7cea6e9b6fb2c7c6215646d2.ctex"]
+dest_files=["res://.godot/imported/pistol_mp_1_ammo_mp_1.png-7b158b3c7cea6e9b6fb2c7c6215646d2.s3tc.ctex"]
 
 [params]
 
-compress/mode=0
+compress/mode=2
 compress/high_quality=false
 compress/lossy_quality=0.7
 compress/uastc_level=0
@@ -40,4 +41,4 @@ process/normal_map_invert_y=false
 process/hdr_as_srgb=false
 process/hdr_clamp_exposure=false
 process/size_limit=0
-detect_3d/compress_to=1
+detect_3d/compress_to=0
