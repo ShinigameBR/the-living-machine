@@ -10,9 +10,9 @@
 shader_type canvas_item;
 render_mode unshaded;
 
-uniform float color_levels : hint_range(8.0, 64.0) = 10.0;
-uniform float dither_strength : hint_range(0.0, 1.5) = 1.30;
-uniform float scanline_strength : hint_range(0.0, 0.2) = 0.17;
+uniform float color_levels : hint_range(6.0, 64.0) = 8.0;
+uniform float dither_strength : hint_range(0.0, 2.0) = 1.55;
+uniform float scanline_strength : hint_range(0.0, 0.4) = 0.24;
 // Grade lógica da tela; mantém o padrão de dither/scanlines alinhado ao mundo.
 uniform vec2 grid_size = vec2(426.0, 240.0);
 uniform sampler2D group_texture : hint_screen_texture, repeat_disable, filter_nearest;

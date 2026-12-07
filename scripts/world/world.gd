@@ -1468,15 +1468,16 @@ class BuildNodes:
 			AssetLibrary.spawn(w.landmarks, "crate", Vector3(entrance.x + 2.9, floor_y, entrance.y - 1.6), 0.35, 1.0)
 			AssetLibrary.spawn(w.landmarks, "barrel", Vector3(entrance.x + 4.2, floor_y, entrance.y - 2.7), 0.0, 1.0)
 			AssetLibrary.spawn(w.landmarks, "barrel_b", Vector3(entrance.x + 3.0, floor_y, entrance.y - 3.3), 0.8, 1.0)
-			AssetLibrary.spawn(w.landmarks, "crate", Vector3(entrance.x - 2.9, floor_y, entrance.y - 2.2), -0.2, 1.0)
+			var monitor_crate := AssetLibrary.spawn(w.landmarks, "crate",
+				Vector3(entrance.x - 2.9, floor_y, entrance.y - 2.2), -0.2, 1.0)
+			monitor_crate.set_meta("grounded_y", floor_y)
 			var wall_crate_top := floor_y + AssetLibrary.collision_size("crate").y
 			var screen_facing := Vector2(2.9, 2.2).normalized()
 			var screen_yaw := atan2(screen_facing.x, screen_facing.y)
-			_screen_on_crate(entrance.x - 2.9, entrance.y - 2.2,
-				screen_yaw, wall_crate_top)
+			_screen_on_crate(monitor_crate, screen_yaw)
 			var screen_light := OmniLight3D.new()
 			screen_light.position = Vector3(
-				entrance.x - 2.9 + screen_facing.x * 0.80, wall_crate_top + 0.40,
+				entrance.x - 2.9 + screen_facing.x * 0.80, wall_crate_top + 0.45,
 				entrance.y - 2.2 + screen_facing.y * 0.80)
 			screen_light.light_color = Color(0.48, 0.86, 0.78)
 			screen_light.light_energy = 1.0
@@ -1494,37 +1495,16 @@ class BuildNodes:
 	func _build_machine_dressing() -> void:
 		var base := w.machine_pos
 
-		# Pórtico de pilares em volta da base. As vigas são mais longas que o
-		# modelo original para alcançar os dois pilares e cunhas preenchem a
-		# diferença de cota quando o terreno é inclinado.
+		# Quatro pilares verticais marcam o perímetro da máquina. Sem vigas
+		# horizontais no topo: elas bloqueavam a silhueta e o acesso visual.
 		var portal := [Vector2(-8.0, 4.0), Vector2(8.0, 4.0),
 				Vector2(-8.0, -4.0), Vector2(8.0, -4.0)]
-		var grounds := {}
 		for spec in portal:
 			var x: float = base.x + spec.x
 			var z: float = base.z + spec.y
 			var ground := _site_ground(x, z, Vector2(0.78, 0.78))
-			grounds[spec] = ground
 			AssetLibrary.spawn(w.landmarks, "pillar", Vector3(x, ground - 0.12, z),
 				0.0, 1.0, true, "grounded_props")
-
-		const BEAM_SCALE := 1.65
-		for z_side in [4.0, -4.0]:
-			var left_spec := Vector2(-8.0, z_side)
-			var right_spec := Vector2(8.0, z_side)
-			var left_ground: float = grounds[left_spec]
-			var right_ground: float = grounds[right_spec]
-			var pillar_top := maxf(left_ground, right_ground) + 8.88
-			var beam_y := pillar_top + AssetLibrary.base_offset("beam", BEAM_SCALE)
-			AssetLibrary.spawn(w.landmarks, "beam", Vector3(base.x, beam_y, base.z + z_side),
-				0.0, BEAM_SCALE, false)
-			for spec in [left_spec, right_spec]:
-				var pillar_ground: float = grounds[spec]
-				var gap := pillar_top - (pillar_ground + 8.88)
-				if gap > 0.05:
-					_add_box(w.landmarks,
-						Vector3(base.x + spec.x, pillar_ground + 8.88 + gap * 0.5, base.z + spec.y),
-						Vector3(1.5, gap + 0.24, 1.5), Color(0.27, 0.265, 0.25), 0.2, false)
 
 		# Parede caída e estoque de suprimentos atrás da máquina.
 		var wall_x := base.x - 11.0
@@ -1549,11 +1529,11 @@ class BuildNodes:
 		var crate := _grounded("crate", monitor_x, monitor_z, 0.1)
 		var crate_top: float = float(crate.get_meta("grounded_y")) \
 			+ AssetLibrary.collision_size("crate").y
-		var screen_pos := _screen_on_crate(monitor_x, monitor_z, 0.0, crate_top)
+		var screen_pos := _screen_on_crate(crate, 0.0)
 		var monitor_light := OmniLight3D.new()
 		monitor_light.position = screen_pos + Vector3(
-			AssetLibrary.center_offset("screen").x, 0.40,
-			AssetLibrary.center_offset("screen").y + 0.70)
+			AssetLibrary.center_offset("screen").x, 0.28,
+			AssetLibrary.center_offset("screen").y + 0.55)
 		monitor_light.light_color = Color(0.48, 0.86, 0.78)
 		monitor_light.light_energy = 1.0
 		monitor_light.omni_range = 6.0
@@ -1598,13 +1578,16 @@ class BuildNodes:
 	## Monitor de tubo em cima de um caixote. A origem do modelo fica no fundo
 	## da carcaça e deslocada para a esquerda; o corpo é recuado pelo centro
 	## medido para ficar em cima do caixote. `yaw` aponta a tela para +Z local.
-	func _screen_on_crate(x: float, z: float, yaw: float, crate_top: float) -> Vector3:
+	func _screen_on_crate(crate: Node3D, yaw: float) -> Vector3:
+		var crate_top := float(crate.get_meta("grounded_y")) + AssetLibrary.collision_size("crate").y
 		var center := AssetLibrary.center_offset("screen")
 		var side := Vector3(cos(yaw), 0.0, -sin(yaw))
 		var forward := Vector3(sin(yaw), 0.0, cos(yaw))
 		var offset := side * center.x + forward * center.y
-		var pos := Vector3(x - offset.x,
-			crate_top + AssetLibrary.base_offset("screen"), z - offset.z)
+		# Leve encaixe evita o monitor parecer suspenso sobre o caixote.
+		var pos := Vector3(crate.position.x - offset.x,
+			crate_top + AssetLibrary.base_offset("screen") - 0.02,
+			crate.position.z - offset.z)
 		AssetLibrary.spawn(w.landmarks, "screen", pos, yaw, 1.0, false, "prefab_props")
 		return pos
 
@@ -1979,16 +1962,27 @@ class BuildNodes:
 		var base_y := float(wall.get_meta("grounded_y"))
 		var forward := Vector3(sin(rot), 0.0, cos(rot))
 		var side := Vector3(cos(rot), 0.0, -sin(rot))
-		var colors := [Color(0.70, 0.32, 0.17), Color(0.70, 0.58, 0.20),
-			Color(0.42, 0.58, 0.45)]
-		for row in 4:
-			var count := 3 + (row % 3)
-			for c in count:
-				var offset_x := (float(c) - float(count - 1) * 0.5) * 0.52
-				var p := Vector3(pos.x, base_y + 1.35 + row * 0.44, pos.z) \
-					+ forward * 0.16 + side * offset_x
-				_glow_box(w.landmarks, p, Vector3(0.38, 0.13, 0.045),
-					colors[row % colors.size()], 0.55, rot)
+		# Pichação real em texto, pintada só na frente da parede.
+		var label := Label3D.new()
+		label.text = "A MAQUINA\nSENTE"
+		label.position = Vector3(pos.x, base_y + 2.15, pos.z) + forward * 0.14
+		label.rotation.y = rot
+		label.modulate = Color(0.78, 0.30, 0.18, 0.96)
+		label.outline_modulate = Color(0.06, 0.03, 0.02, 0.9)
+		label.outline_size = 4
+		label.font_size = 42
+		label.pixel_size = 0.012
+		label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		label.double_sided = false
+		label.no_depth_test = false
+		label.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
+		w.landmarks.add_child(label)
+		# Manchas de tinta respingada, também só na face frontal.
+		for drip in [[-0.85, 1.45, 0.16, 0.22], [0.95, 2.75, 0.12, 0.18], [-0.25, 1.05, 0.10, 0.30]]:
+			var p := Vector3(pos.x, base_y + float(drip[1]), pos.z) + forward * 0.135 + side * float(drip[0])
+			_glow_box(w.landmarks, p, Vector3(float(drip[2]), float(drip[3]), 0.01),
+				Color(0.70, 0.28, 0.16), 0.18, rot)
 
 	func _lore_estatua(pos: Vector3, rot: float) -> void:
 		var ground := _site_ground(pos.x, pos.z, Vector2(0.9, 0.9))
