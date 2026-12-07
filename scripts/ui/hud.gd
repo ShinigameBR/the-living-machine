@@ -385,8 +385,9 @@ func _update_stamina() -> void:
 	var stamina_v: float = float(p.stamina)
 	var max_stamina: float = float(p.STAMINA_MAX)
 	var ratio := clampf(stamina_v / maxf(1.0, max_stamina), 0.0, 1.0)
-	var tired := stamina_v < max_stamina - 0.5
+	var show_below: float = float(p.STAMINA_SHOW_BELOW)
 	var exhausted := bool(p._stamina_exhausted)
+	var tired := stamina_v <= show_below or exhausted
 	_stamina_panel.visible = tired and menu != null and not menu.visible
 	_stamina_fill.size.x = 120.0 * ratio
 	_stamina_fill.color = DANGER if exhausted else (WARN if ratio < 0.35 else Color(0.72, 0.72, 0.52, 0.95))

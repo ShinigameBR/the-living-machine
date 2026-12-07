@@ -19,10 +19,11 @@ const FIRE_COOLDOWN := 0.55
 const WEAPON_BASE := Vector3(0.135, -0.145, -0.30)
 const WEAPON_YAW := 0.042
 const STAMINA_MAX := 100.0
-const STAMINA_DRAIN := 28.0
-const STAMINA_REGEN := 18.0
-const STAMINA_REGEN_DELAY := 0.9
-const STAMINA_EXHAUSTED_RECOVER := 24.0
+const STAMINA_DRAIN := 2.2
+const STAMINA_REGEN := 14.0
+const STAMINA_REGEN_DELAY := 1.1
+const STAMINA_EXHAUSTED_RECOVER := 28.0
+const STAMINA_SHOW_BELOW := 34.0
 ## Corrige a base do GLB: no modelo o cano aponta para +Y/+X, a empunhadura
 ## para -X/-Y e a espessura para ±Z. O resultado deixa o cano em -Z, a
 ## empunhadura para baixo e a arma alinhada ao eixo da câmera.
