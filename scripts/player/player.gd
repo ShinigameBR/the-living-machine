@@ -18,6 +18,11 @@ const EYE_HEIGHT := 1.62
 const FIRE_COOLDOWN := 0.55
 const WEAPON_BASE := Vector3(0.135, -0.145, -0.30)
 const WEAPON_YAW := 0.042
+const STAMINA_MAX := 100.0
+const STAMINA_DRAIN := 28.0
+const STAMINA_REGEN := 18.0
+const STAMINA_REGEN_DELAY := 0.9
+const STAMINA_EXHAUSTED_RECOVER := 24.0
 ## Corrige a base do GLB: no modelo o cano aponta para +Y/+X, a empunhadura
 ## para -X/-Y e a espessura para ±Z. O resultado deixa o cano em -Z, a
 ## empunhadura para baixo e a arma alinhada ao eixo da câmera.
@@ -48,6 +53,11 @@ var _dying := false
 var _flashlight_on := false
 var _prompt_cooldown := 0.0
 var _last_prompt := ""
+var stamina := STAMINA_MAX
+var _stamina_delay := 0.0
+var _stamina_exhausted := false
+var _camera_shake := 0.0
+var _camera_shake_time := 0.0
 
 
 func _ready() -> void:
@@ -178,6 +188,7 @@ func _physics_process(delta: float) -> void:
 		if not is_on_floor():
 			velocity.y -= GRAVITY * delta
 		move_and_slide()
+		_update_camera_shake(delta, 0.0)
 		return
 
 	if Input.is_action_just_pressed("flashlight"):
@@ -190,12 +201,29 @@ func _physics_process(delta: float) -> void:
 		_fire()
 
 	var in_water := _is_in_water()
-	var speed := SPRINT_SPEED if Input.is_action_pressed("sprint") else WALK_SPEED
-	if in_water:
-		speed *= 0.55
-
 	var input_dir := Input.get_vector("move_left", "move_right", "move_forward", "move_back")
 	var direction := (transform.basis * Vector3(input_dir.x, 0.0, input_dir.y)).normalized()
+	var wants_sprint := Input.is_action_pressed("sprint") and direction != Vector3.ZERO and is_on_floor() and not in_water
+	if _stamina_exhausted and stamina >= STAMINA_EXHAUSTED_RECOVER:
+		_stamina_exhausted = false
+	var sprinting := wants_sprint and stamina > 1.0 and not _stamina_exhausted
+	if sprinting:
+		stamina = maxf(0.0, stamina - STAMINA_DRAIN * delta)
+		_stamina_delay = STAMINA_REGEN_DELAY
+		if stamina <= 0.0:
+			_stamina_exhausted = true
+	else:
+		_stamina_delay = maxf(0.0, _stamina_delay - delta)
+		if _stamina_delay <= 0.0:
+			stamina = minf(STAMINA_MAX, stamina + STAMINA_REGEN * delta)
+
+	var speed := WALK_SPEED
+	if sprinting:
+		speed = SPRINT_SPEED
+	elif _stamina_exhausted and wants_sprint:
+		speed = WALK_SPEED * 0.92
+	if in_water:
+		speed *= 0.55
 
 	if direction != Vector3.ZERO:
 		velocity.x = move_toward(velocity.x, direction.x * speed, ACCELERATION * delta)
@@ -231,8 +259,9 @@ func _physics_process(delta: float) -> void:
 			world.damage_player(excess * 4.5, "QUEDA")
 	_was_on_floor = is_on_floor()
 
-	_update_head_bob(delta, direction, in_water)
-	_update_footsteps(delta, direction, in_water)
+	_update_head_bob(delta, direction, in_water, sprinting)
+	_update_footsteps(delta, direction, in_water, sprinting)
+	_update_camera_shake(delta, 0.0)
 	_update_interaction(delta)
 
 	if world != null and world.state != null and world.state.health <= 0.0 and not _dying:
@@ -248,10 +277,10 @@ func _is_in_water() -> bool:
 	return global_position.y + 0.55 < water
 
 
-func _update_head_bob(delta: float, direction: Vector3, in_water: bool) -> void:
+func _update_head_bob(delta: float, direction: Vector3, in_water: bool, sprinting: bool = false) -> void:
 	var moving := direction.length_squared() > 0.01 and is_on_floor()
 	if moving:
-		var rate := 11.0 if Input.is_action_pressed("sprint") else 8.0
+		var rate := 11.0 if sprinting else 8.0
 		_bob_time += delta * rate
 	else:
 		_bob_time = lerpf(_bob_time, 0.0, delta * 6.0)
@@ -263,11 +292,11 @@ func _update_head_bob(delta: float, direction: Vector3, in_water: bool) -> void:
 		head.rotation.z += sin(Time.get_ticks_msec() * 0.002) * 0.01
 
 
-func _update_footsteps(delta: float, direction: Vector3, in_water: bool) -> void:
+func _update_footsteps(delta: float, direction: Vector3, in_water: bool, sprinting: bool = false) -> void:
 	if not is_on_floor() or direction.length_squared() < 0.01:
 		_step_accum = maxf(0.0, _step_accum - delta * 3.0)
 		return
-	var rate := 1.1 if in_water else (2.4 if Input.is_action_pressed("sprint") else 1.6)
+	var rate := 1.1 if in_water else (2.4 if sprinting else 1.6)
 	_step_accum += delta * rate
 	if _step_accum >= 1.0:
 		_step_accum = 0.0
@@ -303,6 +332,23 @@ func teleport(target: Vector3) -> void:
 	global_position = target
 	velocity = Vector3.ZERO
 	_was_on_floor = true
+
+
+func add_camera_shake(amount: float) -> void:
+	_camera_shake = minf(0.22, _camera_shake + amount)
+
+
+func _update_camera_shake(delta: float, extra: float) -> void:
+	_camera_shake = maxf(0.0, _camera_shake - delta * 0.55)
+	var amount := _camera_shake + extra
+	_camera_shake_time += delta * (8.0 + amount * 18.0)
+	var shake_x := sin(_camera_shake_time * 17.0) * amount * 0.018
+	var shake_y := sin(_camera_shake_time * 23.0) * amount * 0.012
+	camera.rotation.x = lerpf(camera.rotation.x, shake_y, delta * 10.0)
+	camera.rotation.z = lerpf(camera.rotation.z, shake_x, delta * 10.0)
+	if amount <= 0.001:
+		camera.rotation.x = lerpf(camera.rotation.x, 0.0, delta * 8.0)
+		camera.rotation.z = lerpf(camera.rotation.z, 0.0, delta * 8.0)
 
 
 func set_active(active: bool) -> void:

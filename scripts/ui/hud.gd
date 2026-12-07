@@ -50,6 +50,9 @@ var _damage_tween: Tween
 var _last_health := 100.0
 var _flashlight_state := true
 var _flashlight_initialized := false
+var _stamina_panel: Panel
+var _stamina_fill: ColorRect
+var _stamina_label: Label
 
 var nav: NavHUD
 var menu: MenuScreen
@@ -88,6 +91,7 @@ func _build() -> void:
 	_fit_root()
 
 	_build_status()
+	_build_stamina()
 	_build_prompt()
 	_build_toast()
 	_build_inventory()
@@ -343,6 +347,52 @@ func _build_lore() -> void:
 	_lore_panel.add_child(_lore_hint)
 
 
+func _build_stamina() -> void:
+	_stamina_panel = _panel(Vector2(0, 0), Vector2(132, 16))
+	_stamina_panel.anchor_left = 0.5
+	_stamina_panel.anchor_right = 0.5
+	_stamina_panel.anchor_top = 0.5
+	_stamina_panel.anchor_bottom = 0.5
+	_stamina_panel.offset_left = -66.0
+	_stamina_panel.offset_right = 66.0
+	_stamina_panel.offset_top = 18.0
+	_stamina_panel.offset_bottom = 34.0
+	_stamina_panel.visible = false
+	_root.add_child(_stamina_panel)
+
+	_stamina_label = _pos_label("FÔLEGO", 5, 6, 1, DIM)
+	_stamina_panel.add_child(_stamina_label)
+
+	var bar_bg := ColorRect.new()
+	bar_bg.position = Vector2(6, 9)
+	bar_bg.size = Vector2(120, 4)
+	bar_bg.color = Color(0.08, 0.10, 0.08, 1.0)
+	bar_bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_stamina_panel.add_child(bar_bg)
+
+	_stamina_fill = ColorRect.new()
+	_stamina_fill.position = Vector2(6, 9)
+	_stamina_fill.size = Vector2(120, 4)
+	_stamina_fill.color = Color(0.72, 0.72, 0.52, 0.95)
+	_stamina_fill.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_stamina_panel.add_child(_stamina_fill)
+
+
+func _update_stamina() -> void:
+	if world == null or world.player == null or _stamina_panel == null:
+		return
+	var p = world.player
+	var stamina_v: float = float(p.stamina)
+	var max_stamina: float = float(p.STAMINA_MAX)
+	var ratio := clampf(stamina_v / maxf(1.0, max_stamina), 0.0, 1.0)
+	var tired := stamina_v < max_stamina - 0.5
+	var exhausted := bool(p._stamina_exhausted)
+	_stamina_panel.visible = tired and menu != null and not menu.visible
+	_stamina_fill.size.x = 120.0 * ratio
+	_stamina_fill.color = DANGER if exhausted else (WARN if ratio < 0.35 else Color(0.72, 0.72, 0.52, 0.95))
+	_stamina_label.text = "SEM FÔLEGO" if exhausted else "FÔLEGO"
+
+
 func _build_damage_flash() -> void:
 	_damage_flash = ColorRect.new()
 	_damage_flash.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -386,6 +436,7 @@ func _make_label(text: String, font_size: int, color: Color) -> Label:
 # --- atualizações ----------------------------------------------------------
 
 func _process(_delta: float) -> void:
+	_update_stamina()
 	if world == null or state == null:
 		return
 	if _status_label != null:
@@ -711,7 +762,7 @@ func show_death() -> void:
 	menu.show_screen({
 		"eyebrow": "AVARIA CRÍTICA // PROTOCOLO DE RETORNO",
 		"title_a": "STATUS",
-		"title_b": "INTERROMPIDO",
+		"title_b": "MORTO",
 		"title_b_size": 22,
 		"subtitle": "O CORPO RETORNA À MÁQUINA. A CARGA PERMANECE.",
 		"body": "A integridade chegou a zero. A expedição recomeça no núcleo central, mas tudo o que foi coletado continua com você.",

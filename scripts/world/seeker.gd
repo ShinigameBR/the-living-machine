@@ -13,7 +13,9 @@ const CHASE_SPEED := 6.3
 const ATTACK_RANGE := 2.7
 const ATTACK_DAMAGE := 16.0
 const ATTACK_COOLDOWN := 1.35
-const LOSE_RANGE := 44.0
+const LOSE_RANGE := 32.0
+const GIVE_UP_TIME := 9.0
+const GIVE_UP_FAR_TIME := 3.5
 ## Fora deste raio (ou no bioma errado) a criatura fica dormente e ancorada em
 ## casa. Isso evita que ela caia em chunks descarregados longe do jogador.
 const SIM_RANGE := 90.0
@@ -34,7 +36,9 @@ var _attack_cooldown := 0.0
 var _stuck_time := 0.0
 var _avoid_time := 0.0
 var _avoid_side := 1.0
+var _hunt_lost_time := 0.0
 var _rumble: AudioStreamPlayer3D
+var _chase_loop: AudioStreamPlayer3D
 var _rng := RandomNumberGenerator.new()
 var _anim: AnimationPlayer
 var _anim_state := ""
@@ -65,13 +69,21 @@ func _ready() -> void:
 
 	_rumble = AudioStreamPlayer3D.new()
 	_rumble.stream = AudioDirector.stream_for("seeker_rumble")
-	_rumble.volume_db = -7.0
+	_rumble.volume_db = -8.0
 	_rumble.unit_size = 7.0
 	_rumble.max_distance = 62.0
 	_rumble.attenuation_model = AudioStreamPlayer3D.ATTENUATION_INVERSE_DISTANCE
 	add_child(_rumble)
 	if _rumble.stream != null:
 		_rumble.play()
+	_chase_loop = AudioStreamPlayer3D.new()
+	_chase_loop.stream = AudioDirector.stream_for("seeker_alert")
+	_chase_loop.volume_db = -14.0
+	_chase_loop.unit_size = 4.0
+	_chase_loop.max_distance = 48.0
+	_chase_loop.pitch_scale = 0.72
+	_chase_loop.attenuation_model = AudioStreamPlayer3D.ATTENUATION_INVERSE_DISTANCE
+	add_child(_chase_loop)
 	_pick_wander()
 
 
@@ -82,6 +94,8 @@ func set_active(value: bool) -> void:
 			_rumble.play()
 		else:
 			_rumble.stop()
+	if _chase_loop != null and (not value or not AudioDirector.enabled):
+		_chase_loop.stop()
 	visible = value
 
 
@@ -127,9 +141,12 @@ func home_local() -> Vector3:
 
 func _sleep(home_rendered: Vector3) -> void:
 	_mode = Mode.WANDER
+	_hunt_lost_time = 0.0
 	velocity = Vector3.ZERO
 	_wander_timer = 0.0
 	_play_loop("Idle")
+	if _chase_loop != null and _chase_loop.playing:
+		_chase_loop.stop()
 	if global_position.distance_squared_to(home_rendered) > 0.04:
 		global_position = home_rendered
 
@@ -167,7 +184,9 @@ func _physics_process(delta: float) -> void:
 		detect *= 0.55
 	elif player_speed > Player.WALK_SPEED + 0.6:
 		detect *= 1.25
-	_update_mode(distance < detect and vertical < 7.0, distance, vertical)
+	var can_sense := distance < detect and vertical < 7.0
+	_update_mode(can_sense, distance, vertical)
+	_update_hunt_feedback(delta, distance, can_sense)
 
 	var target := player.global_position
 	if _mode == Mode.WANDER:
@@ -238,11 +257,41 @@ func _physics_process(delta: float) -> void:
 func _update_mode(hunting: bool, distance: float, vertical: float) -> void:
 	if hunting and _mode == Mode.WANDER:
 		_mode = Mode.HUNT
+		_hunt_lost_time = 0.0
 		_play_once("Alert", 1.0)
-		AudioDirector.play("seeker_alert", -13.0, _rng.randf_range(0.92, 1.08))
-	elif not hunting and _mode == Mode.HUNT and (distance > LOSE_RANGE or vertical > 9.0):
-		_mode = Mode.WANDER
-		_pick_wander()
+		AudioDirector.play("seeker_alert", -7.5, _rng.randf_range(0.88, 1.02))
+		if _chase_loop != null and AudioDirector.enabled and not _chase_loop.playing:
+			_chase_loop.play()
+	elif not hunting and _mode == Mode.HUNT:
+		_hunt_lost_time += get_physics_process_delta_time()
+		var far := distance > LOSE_RANGE or vertical > 9.0
+		var limit := GIVE_UP_FAR_TIME if far else GIVE_UP_TIME
+		if _hunt_lost_time >= limit:
+			_mode = Mode.WANDER
+			_hunt_lost_time = 0.0
+			_pick_wander()
+			if _chase_loop != null:
+				_chase_loop.stop()
+	elif hunting and _mode == Mode.HUNT:
+		_hunt_lost_time = 0.0
+
+
+func _update_hunt_feedback(delta: float, distance: float, can_sense: bool) -> void:
+	var hunting := _mode == Mode.HUNT and _stun_left <= 0.0
+	if _chase_loop != null:
+		if hunting and AudioDirector.enabled:
+			if not _chase_loop.playing:
+				_chase_loop.play()
+			var near := clampf(1.0 - distance / 30.0, 0.0, 1.0)
+			_chase_loop.volume_db = lerpf(-18.0, -5.0, near)
+			_chase_loop.pitch_scale = lerpf(0.72, 0.96, near)
+		else:
+			if _chase_loop.playing:
+				_chase_loop.stop()
+	if hunting and world != null and world.player != null:
+		var near := clampf(1.0 - distance / 28.0, 0.0, 1.0)
+		var pulse := 0.7 + 0.3 * sin(Time.get_ticks_msec() * 0.012)
+		world.player.add_camera_shake(near * pulse * delta * 1.2)
 
 
 func _hazard_ahead(direction: Vector3) -> bool:
