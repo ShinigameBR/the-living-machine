@@ -6,6 +6,12 @@ Protótipo de exploração em primeira pessoa com mundo procedural e estética P
 
 O cenário combina terreno, três cavernas, água e vegetação gerados por código com props PSX importados (pilares, vigas, caixotes, barris, tubulações, monitores, lâmpadas, móveis etc.), casas, um prédio de dois pavimentos e uma ruína montados com módulos do pacote. O inimigo é **The Rumbling Seeker**. Cinco registros de lore — carta, pixação, estátua, maquete e diário — espalham pistas pela megaestrutura.
 
+## Demonstração
+
+<video src="https://github.com/user-attachments/assets/f58f2316-72ea-4d80-a4d9-f9b2d98f6215" controls muted playsinline></video>
+
+_Gravação de gameplay (5 min 44 s) feita jogando no **touchpad** — se o player não carregar, [assista ao vídeo em `docs/gameplay.mp4`](docs/gameplay.mp4)._
+
 ---
 
 ## Motor e versão
